@@ -1,10 +1,11 @@
+import { updateAbility, bOf } from './model.js';
 // Progress lives in this browser's localStorage. Users can export/import it as a file.
 const KEY = 'tmua-trainer.v1';
 
 const blank = () => ({
   version: 1,
   profile: null, // { name, testDate, hoursPerWeek, target, created }
-  settings: { theme: 'auto' },
+  settings: { theme: 'dark' },
   units: {}, // unitId: { lessonDone, attempts: [{ qid, correct, secs, ts }] }
   srs: {}, // itemKey ('q:alg-1' | 'f:f3'): { box, due }
   attempts: [], // official paper attempts
@@ -13,6 +14,11 @@ const blank = () => ({
   activity: {}, // 'YYYY-MM-DD': minutes
   diagnostic: null, // { ts, results: { unitId: correct } }
   done: {}, // 'YYYY-MM-DD': [taskIds]
+  ability: {}, // unitId: { th, n, last }
+  availability: null, // minutes per weekday, Monday first
+  todayMins: {}, // 'YYYY-MM-DD': minutes the user says they have today
+  plans: {}, // 'YYYY-MM-DD': frozen plan for that day
+  checkpointTs: null,
 });
 
 let state = load();
@@ -85,29 +91,12 @@ export function srsEnsure(key) {
 }
 
 // ── Practice records ──
-export function recordAttempt(unitId, qid, correct, secs) {
+export function recordAttempt(unitId, qid, correct, secs, d = 2) {
   store.update((s) => {
     const u = (s.units[unitId] ||= { lessonDone: false, attempts: [] });
     u.attempts.push({ qid, correct, secs: Math.round(secs), ts: Date.now() });
+    updateAbility(s, unitId, correct, bOf(d));
   });
-  srsSchedule('q:' + qid, correct);
-}
-
-export function mastery(unitId) {
-  const u = state.units[unitId];
-  const diag = state.diagnostic?.results?.[unitId];
-  const atts = u?.attempts || [];
-  // Most recent attempt per question, last 8 distinct
-  const latest = new Map();
-  for (const a of atts) latest.set(a.qid, a);
-  const recent = [...latest.values()].sort((a, b) => b.ts - a.ts).slice(0, 8);
-  if (!recent.length) {
-    if (diag === undefined) return { level: 0, pct: null, label: 'Not started' };
-    return { level: diag ? 1 : 0, pct: diag ? 50 : 0, label: diag ? 'Diagnostic correct' : 'Needs work' };
-  }
-  const pct = Math.round((100 * recent.filter((a) => a.correct).length) / recent.length);
-  let level = 1; let label = 'Learning';
-  if (recent.length >= 4 && pct >= 80) { level = 3; label = 'Secure'; }
-  else if (pct >= 60) { level = 2; label = 'Getting there'; }
-  return { level, pct, label, n: recent.length, lessonDone: !!u?.lessonDone };
+  const key = (qid.startsWith('g:') ? '' : 'q:') + qid;
+  if (!correct || state.srs[key]) srsSchedule(key, correct); // only missed items enter review
 }

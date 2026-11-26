@@ -3,66 +3,133 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>TMUA Trainer: learn, practise and sit real TMUA papers</title>
-  <meta name="description" content="Free TMUA preparation: lessons for every topic, spaced practice, and the official past papers with a timer, instant marking and estimated scores.">
-  <meta name="theme-color" content="#F4F6F9" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#121B2B" media="(prefers-color-scheme: dark)">
+  <title>TMUA Trainer: a free daily plan built on every official paper</title>
+  <meta name="description" content="Free TMUA preparation. A plan rebuilt every morning from your results, lessons for every topic, unlimited practice, and every official past paper sat with a timer and marked into a score.">
+  <meta name="theme-color" content="#18191b">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="preload" href="assets/fonts/atkinson-hyperlegible-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="assets/vendor/katex/fonts/KaTeX_Main-Regular.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
-  <script defer src="assets/vendor/katex/katex.min.js"></script>
-  <script defer src="assets/vendor/katex/contrib/auto-render.min.js"></script>
-  <link rel="stylesheet" href="assets/app.css">
+  <link rel="preload" href="assets/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/landing.css">
   <script>
-    try { var t = JSON.parse(localStorage.getItem('tmua-trainer.v1') || '{}').settings?.theme || 'auto';
-      document.documentElement.dataset.theme = t === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t; } catch (e) {}
+    document.documentElement.classList.add('js');
+    try { if (!/[?&]home/.test(location.search) && JSON.parse(localStorage.getItem('tmua-trainer.v1') || '{}').profile) location.replace('app/'); } catch (e) {}
   </script>
 </head>
 <body>
-  <a class="skip" href="#view">Skip to content</a>
-  <div class="app">
-    <aside class="rail" aria-label="Main">
-      <a class="brand" href="#/" aria-label="TMUA Trainer home">
-        <svg viewBox="0 0 40 24" aria-hidden="true"><rect x="1" y="3" width="38" height="18" rx="9" class="b-loz"/><text x="20" y="16.5" text-anchor="middle">T</text></svg>
-        <span>TMUA Trainer</span>
-      </a>
-      <nav>
-        <a href="#/">Today</a>
-        <a href="#/learn">Learn</a>
-        <a href="#/review">Review</a>
-        <a href="#/papers">Papers</a>
-        <a href="#/tracker">Tracker</a>
-        <a href="#/log">Mistakes and tricks</a>
-        <a href="#/progress">Progress</a>
-        <a href="#/plan">Plan</a>
-        <a href="#/strategy">Exam technique</a>
-        <a href="#/settings">Settings</a>
-      </nav>
-      <p class="rail-foot">Independent study tool. Past papers © UAT-UK, opened from their site.</p>
-    </aside>
-    <main id="view" tabindex="-1"></main>
-  </div>
-  <nav class="tabbar" aria-label="Main">
-    <a href="#/">Today</a>
-    <a href="#/learn">Learn</a>
-    <a href="#/papers">Papers</a>
-    <a href="#/review">Review</a>
-    <a href="#/more" id="moreBtn" aria-haspopup="true">More</a>
-  </nav>
-  <div class="more-sheet" id="moreSheet" hidden>
-    <a href="#/tracker">Tracker</a><a href="#/log">Mistakes and tricks</a><a href="#/progress">Progress</a><a href="#/plan">Plan</a><a href="#/strategy">Exam technique</a><a href="#/settings">Settings</a>
-  </div>
-  <noscript><p style="padding:2rem">TMUA Trainer needs JavaScript to run.</p></noscript>
-  <script>
-    document.getElementById('moreBtn').addEventListener('click', function (e) { e.preventDefault(); var m = document.getElementById('moreSheet'); m.hidden = !m.hidden; });
-    document.getElementById('moreSheet').addEventListener('click', function () { this.hidden = true; });
-  </script>
-  <script type="module">
-    // Wait for KaTeX (deferred) before the first render so maths appears typeset.
-    const go = () => import('./assets/js/main.js');
-    if (window.renderMathInElement) go(); else window.addEventListener('DOMContentLoaded', go);
-  </script>
+  <header class="hero">
+    <div class="toprow">
+      <span></span>
+      <a class="wordmark" href="./?home"><span class="wm" aria-hidden="true"></span>TMUA Trainer</a>
+      <a class="toplink" href="app/">Open the app</a>
+    </div>
+    <h1 class="hero-title">TMUA Trainer</h1>
+    <p class="hero-sub">A free daily plan for the Test of Mathematics for University Admission, built on every official paper and rebuilt each morning from your results.</p>
+    <nav class="folders" aria-label="Sections">
+      <a class="folder f1" href="#score"><span class="tab" style="--x:4%">Your score</span></a>
+      <a class="folder f2" href="#how"><span class="tab" style="--x:24%">How it works</span></a>
+      <a class="folder f3" href="#inside"><span class="tab" style="--x:44%">Inside</span></a>
+      <a class="folder f4" href="#questions"><span class="tab" style="--x:64%">Fair questions</span></a>
+      <div class="folder f5"><a class="tab" style="--x:80%" href="#start">Start</a>
+        <div class="front"><a class="btn dark" href="app/#/welcome">Build my plan</a><p>Free, no account. Your progress stays in your browser.</p></div>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <section class="score" id="score">
+      <figure class="plate reveal"><img src="assets/shots/sheet.webp" width="840" height="1656" alt="The app's answer sheet during a timed 2020 Paper 1: questions 4 to 20, each with eight lozenges A to H, one filled in per question, question 7 flagged."></figure>
+      <div class="score-side">
+        <div class="years reveal" role="tablist" aria-label="Year of the conversion table">
+          <button role="tab" aria-selected="false" data-y="2019">2019</button>
+          <button role="tab" aria-selected="false" data-y="2022">2022</button>
+          <button role="tab" aria-selected="true" data-y="2023">2023</button>
+        </div>
+        <div class="reveal">
+          <h2>Marks into a score</h2>
+          <p class="desc">Every official paper here is marked and then converted on that year's own table. Drag to any mark out of 40 and see what it earned.</p>
+          <div class="instrument" data-ui>
+            <output class="big" id="scoreOut" for="raw">6.5</output>
+            <label for="raw"><span id="rawOut">21</span> of 40 correct</label>
+            <input id="raw" type="range" min="0" max="40" value="21">
+            <noscript><p>In 2023, 21 of 40 gave 6.5, 26 gave 7.0 and 38 gave 9.0.</p></noscript>
+          </div>
+        </div>
+        <div class="cells reveal">
+          <a class="cell ink" href="app/#/papers">Sit a real paper</a>
+          <a class="cell tone" href="app/#/strategy">How scoring works</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="how" id="how">
+      <h2 class="how-head reveal">How the plan works</h2>
+      <ol class="tiles">
+        <li class="t1 reveal"><div class="tile"><img src="assets/shots/diag.webp" width="1800" height="1265" alt="The diagnostic results screen listing which of the 16 topics were right and wrong." loading="lazy"></div>
+          <h3>Measured</h3><p>Sixteen questions, one per topic, give every topic a starting level.</p></li>
+        <li class="t2 reveal"><div class="tile"><img class="drift" src="assets/shots/plan.webp" width="1800" height="757" alt="Today's plan: a lesson on integration, a lesson on sequences, and a ten-question drill, each with the reason it was chosen." loading="lazy"></div>
+          <h3>Planned</h3><p>Each morning your minutes go to the tasks worth the most marks, with the reason shown.</p></li>
+        <li class="t3 reveal"><div class="tile"><video autoplay muted loop playsinline preload="metadata" poster="assets/shots/sheet-fill.jpg" width="480" height="600" aria-label="Screen recording: answers being marked on the app's answer sheet during a timed 2021 Paper 1."><source src="assets/shots/sheet-fill.webm" type="video/webm"><source src="assets/shots/sheet-fill.mp4" type="video/mp4"></video></div>
+          <h3>Tested</h3><p>Official papers are marked in seconds. Every wrong answer comes back three days later.</p></li>
+      </ol>
+    </section>
+
+    <section class="inside" id="inside">
+      <h2 class="reveal">What's inside</h2>
+      <div class="index">
+        <ul class="rows">
+          <li><a href="app/#/" data-img="assets/shots/plan.webp">Today's plan</a><p class="rdesc">Tasks ranked by marks gained per minute, sized to the time you have.</p><img class="inline" src="assets/shots/plan.webp" alt="Today's plan with three tasks and their reasons" loading="lazy" width="1800" height="757"></li>
+          <li><a href="app/#/learn" data-img="assets/shots/topics.webp">Topic levels</a><p class="rdesc">All 16 specification topics, weighted by how often official papers test them.</p><img class="inline" src="assets/shots/topics.webp" alt="Topic list with each topic's share of exam questions and current level" loading="lazy" width="1800" height="1414"></li>
+          <li><a href="app/#/papers" data-img="assets/shots/sheet.webp">Official papers, timed</a><p class="rdesc">2016 to 2023 and the specimen, beside a 75-minute answer sheet.</p><img class="inline" src="assets/shots/sheet.webp" alt="Answer sheet with lozenges A to H" loading="lazy" width="840" height="1656"></li>
+          <li><a href="app/#/tracker" data-img="assets/shots/tracker.webp" data-fit="contain">The tracker</a><p class="rdesc">Green, yellow and orange, question by question, paper by paper.</p><img class="inline" src="assets/shots/tracker.webp" alt="Tracker grid of green, yellow and orange cells, one row per paper" loading="lazy" width="1800" height="228"></li>
+          <li><a href="app/#/plan" data-img="assets/shots/week.webp" data-fit="contain">The forecast</a><p class="rdesc">The next six days, and a projected test-day score.</p><img class="inline" src="assets/shots/week.webp" alt="The next six days of the plan" loading="lazy" width="1800" height="550"></li>
+          <li><a href="app/#/learn" data-img="assets/shots/drill.webp">Drills that never run out</a><p class="rdesc">Fresh numbers every time on your weakest topics, with worked solutions.</p><img class="inline" src="assets/shots/drill.webp" alt="A drill question on necessary and sufficient conditions with its worked solution" loading="lazy" width="1640" height="1480"></li>
+        </ul>
+        <figure class="preview"><img id="prev" src="assets/shots/plan.webp" alt="Preview of the highlighted screen" width="1800" height="757"></figure>
+      </div>
+    </section>
+
+    <section class="bands" aria-label="What it does for you">
+      <div class="band on" style="--on:#ff4a1f;--on-ink:#18191b"><p>Miss a day and nothing is lost.</p><button class="switch" data-ui role="switch" aria-checked="true" aria-label="Show detail"><span></span></button><p class="more">The plan is rebuilt every morning. Missed work moves forward in order of value.</p></div>
+      <div class="band" style="--on:#eff0f1;--on-ink:#18191b"><p>Every official paper, marked in seconds.</p><button class="switch" data-ui role="switch" aria-checked="false" aria-label="Show detail"><span></span></button><p class="more">18 papers and 360 questions from 2016 to 2023, each scored on its year's table.</p></div>
+      <div class="band on" style="--on:#373a3f;--on-ink:#eff0f1"><p>Wrong answers come back until they stick.</p><button class="switch" data-ui role="switch" aria-checked="true" aria-label="Show detail"><span></span></button><p class="more">Missed questions return after 1, 3, 7, 14 and 30 days; official ones after 3.</p></div>
+      <div class="band" style="--on:#ff4a1f;--on-ink:#18191b"><p>Weak topics get endless fresh questions.</p><button class="switch" data-ui role="switch" aria-checked="false" aria-label="Show detail"><span></span></button><p class="more">36 question generators and 85 written questions; the numbers change every time.</p></div>
+      <div class="band" style="--on:#eff0f1;--on-ink:#18191b"><p>Paper 2 logic, taught from nothing.</p><button class="switch" data-ui role="switch" aria-checked="false" aria-label="Show detail"><span></span></button><p class="more">Six units on implication, conditions, quantifiers, proof, errors and reasoning.</p></div>
+    </section>
+
+    <section class="faq" id="questions">
+      <h2>Fair questions</h2>
+      <div class="tiles-faq">
+        <details name="faq" open><summary>Is it really free?<i></i></summary><p>Yes. No account, no payment, no tracking. It's a static site: your progress is saved in your own browser, and you can export it as a file.</p></details>
+        <details name="faq"><summary>Where are the 2024 to 2026 papers?<i></i></summary><p>They don't exist publicly. Since the TMUA went on screen in October 2024, UAT-UK hasn't released any sitting's questions, and its question bank is confidential. UAT-UK says the specification and style are unchanged, so the 2016 to 2023 papers are still the real thing. The app sends you to UAT-UK's two on-screen practice tests in your final weeks.</p></details>
+        <details name="faq"><summary>Can it guarantee a 9.0?<i></i></summary><p>No honest tool can. From 2019 to 2023 a 9.0 needed 38 of 40, which is close to a perfect test. What the plan does is spend every minute you give it where it should add the most marks, and show you a projected score so you can decide whether to give it more.</p></details>
+        <details name="faq"><summary>How does it decide what I do?<i></i></summary><p>Every answer updates a level for each of 16 topics, including each question on an official paper, which are tagged by topic. Tasks are ranked by how often their topic is tested times how much one more session should raise your chance of getting it right, then packed into the minutes you have. Reviews and redos come first.</p></details>
+        <details name="faq"><summary>What if I miss a few days?<i></i></summary><p>Nothing is lost. The plan is rebuilt from what you've actually done each time you open it, so missed work is re-ranked and the most valuable parts move forward.</p></details>
+        <details name="faq"><summary>Are the papers official?<i></i></summary><p>Yes. Every paper, answer key and worked solution opens straight from UAT-UK's website. The lessons and practice questions are original, and every answer was checked by computer.</p></details>
+        <details name="faq"><summary>How accurate is the score?<i></i></summary><p>It uses each year's official conversion table. UAT-UK hasn't published tables since 2024, and the test has a measurement error of about 0.6, so read the trend over several papers rather than one result.</p></details>
+        <details name="faq"><summary>Does it work on a phone?<i></i></summary><p>Lessons, drills, review and the plan all work on a phone. Sit timed papers on a computer, as the real test is on screen.</p></details>
+      </div>
+    </section>
+
+    <section class="cta" id="start">
+      <form class="sentence" action="app/" method="get">
+        <p><span>My TMUA is on</span> <label class="sr-only" for="testdate">Test date</label><input id="testdate" name="date" type="date" required>. <button type="submit">Plan it</button></p>
+      </form>
+      <p class="after">Next you set the minutes you have each day, then take a sixteen-question diagnostic.</p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <a class="blocks" href="./?home" aria-label="TMUA Trainer, back to top">
+      <span style="--h:100%;--c:#ff4a1f">T</span><span style="--h:72%;--c:#eff0f1">M</span><span style="--h:86%;--c:#4a4d52">U</span><span style="--h:62%;--c:#ff4a1f">A</span>
+    </a>
+    <div class="links">
+      <div><h3>The app</h3><a href="app/#/">Today</a><a href="app/#/learn">Topics</a><a href="app/#/papers">Papers</a><a href="app/#/plan">Plan</a></div>
+      <div><h3>Official</h3><a href="https://uat-wp.s3.eu-west-2.amazonaws.com/wp-content/uploads/2024/05/03165619/TMUA_Content_Specification.pdf">Specification</a><a href="https://uat-wp.s3.eu-west-2.amazonaws.com/wp-content/uploads/2025/06/25160507/Notes_on_Logic_and_Proof_June2025.pdf">Notes on Logic and Proof</a><a href="https://esat-tmua.ac.uk/tmua-preparation-materials/">Past papers</a><a href="https://www.pearsonvue.com/us/en/uatuk.html">On-screen practice tests</a></div>
+      <div><h3>About</h3><p>An independent study tool, not affiliated with UAT-UK or Pearson VUE. Past papers © UAT-UK, opened from their site.</p></div>
+      <div><h3>Source</h3><a href="https://github.com/louisjclarke/tmua">github.com/louisjclarke/tmua</a></div>
+    </div>
+    <div class="lastrow"><p>Made in Oxford, 2026.</p><a class="btn small" href="app/#/welcome">Build my plan</a></div>
+  </footer>
+  <script type="module" src="assets/js/landing.js"></script>
 </body>
 </html>

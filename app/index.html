@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en-GB" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Your TMUA plan</title>
+  <meta name="theme-color" content="#18191b">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="../manifest.webmanifest">
+  <link rel="preload" href="../assets/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+  <script defer src="../assets/vendor/katex/katex.min.js"></script>
+  <script defer src="../assets/vendor/katex/contrib/auto-render.min.js"></script>
+  <link rel="stylesheet" href="../assets/app.css">
+  <script>
+    try { var t = JSON.parse(localStorage.getItem('tmua-trainer.v1') || '{}').settings?.theme || 'dark';
+      document.documentElement.dataset.theme = t === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : t; } catch (e) {}
+  </script>
+</head>
+<body>
+  <a class="skip" href="#view">Skip to content</a>
+  <header class="topbar">
+    <a class="wordmark" href="../?home" aria-label="TMUA Trainer, about this site"><span class="wm-mark" aria-hidden="true"></span>TMUA Trainer</a>
+    <nav data-nav aria-label="Main">
+      <a href="#/">Today</a><a href="#/learn">Topics</a><a href="#/papers">Papers</a><a href="#/review">Review</a><a href="#/progress">Progress</a>
+    </nav>
+    <details class="more" id="moreMenu"><summary>More</summary>
+      <div class="more-pop" data-nav><a href="#/plan">Plan</a><a href="#/tracker">Tracker</a><a href="#/log">Mistakes and tricks</a><a href="#/strategy">Exam technique</a><a href="#/settings">Settings</a></div>
+    </details>
+  </header>
+  <main id="view" tabindex="-1"></main>
+  <nav class="tabbar" data-nav aria-label="Main">
+    <a href="#/">Today</a><a href="#/learn">Topics</a><a href="#/papers">Papers</a><a href="#/review">Review</a><a href="#/progress">Progress</a>
+  </nav>
+  <noscript><p style="padding:2rem">This app needs JavaScript.</p></noscript>
+  <script type="module">
+    const go = () => import('../assets/js/main.js');
+    if (window.renderMathInElement) go(); else window.addEventListener('DOMContentLoaded', go);
+  </script>
+</body>
+</html>

@@ -1,29 +1,25 @@
 # TMUA Trainer
 
-A free study site for the Test of Mathematics for University Admission (TMUA).
+A free study site for the Test of Mathematics for University Admission (TMUA): a daily plan that rebuilds itself from your results, lessons for every topic, unlimited practice, and every official past paper sat with a timer and marked into a score.
 
-- **Learn**: 16 units covering the whole TMUA specification (Paper 1 maths and Paper 2 logic and proof), each with a lesson, common traps, fast routes and original practice questions with worked solutions.
-- **Review**: spaced repetition (1, 3, 7, 14, 30, 60 days) for missed questions and key facts.
-- **Papers**: every official TMUA paper from 2016 to 2023 plus the early specimen. Each opens straight from UAT-UK's website beside a timed answer sheet, is marked against the official answer key, and is converted to an estimated score with that year's official conversion table.
-- **Tracker**: a green / yellow / red grid of every question you've sat, with mistake tags and a tricks notebook.
-- **Plan**: a day-by-day plan built from your test date and weekly hours, which adapts as your topics become secure.
+Live at **https://louisjclarke.github.io/tmua/** (landing page) and **/app/** (the app).
 
-Progress is stored in the browser (localStorage) and can be exported and imported as a file. There is no server and no account.
+## How the planner works
 
-## Content and copyright
+- **Learner model** (`assets/js/model.js`): one ability estimate per topic (16 topics covering the whole specification), updated by every answer on a logistic scale. Official paper questions count too: all 360 are tagged by topic (`assets/js/data/tags.js`). Unpractised topics drift down slowly so they come back.
+- **Planner** (`assets/js/planner.js`): every candidate task (lesson, drill, official paper, review, redo, checkpoint) is scored by expected raw marks gained per minute: topic exam weight × the expected rise in the chance of answering an exam-level question. Today's minutes are packed greedily, with reviews first, at most one paper a day, mixed topics, and papers rationed so they last to test day. A missed day loses nothing because the plan is rebuilt from state each morning.
+- **Projection**: the same planner run forward to test day gives a six-day forecast and a projected score, and tells you if more weekly time is needed to reach your target.
+- **Spaced repetition**: missed questions and key facts return after 1, 3, 7, 14, 30 and 60 days; wrong official questions come back for a cold redo after 3 days, opened at their page in the paper.
+- **Generators** (`assets/js/gen.js`): 36 seeded question templates with computed answers and distractors built from common errors, fuzz-tested over 14,400 instances and independently re-solved.
 
-Past papers, worked answers and answer keys are © UAT-UK. They are linked from UAT-UK's own server and are not copied into this repository. Every lesson and practice question on the site is original. Not affiliated with UAT-UK, Cambridge University Press & Assessment or Pearson VUE.
+## Official material
 
-Conversion tables: official raw-mark tables issued by Cambridge Assessment Admissions Testing (2016–2022) and Cambridge University Press & Assessment (2023, via a Freedom of Information response). UAT-UK has published no table since October 2024, so all converted scores are estimates.
+Every official paper from 2016 to 2023 and the early specimen, linked from UAT-UK's own server (never copied here), marked against the official answer keys and converted with each year's official raw-mark table. UAT-UK has released no questions from the computer-based sittings (October 2024 onwards), so none exist to include; the app points to UAT-UK's two Pearson VUE practice tests instead.
+
+Past papers, worked answers and answer keys are © UAT-UK. Lessons and practice questions are original. Not affiliated with UAT-UK, Cambridge University Press & Assessment or Pearson VUE.
 
 ## Running locally
 
-It's a static site with no build step:
+Static site, no build step: `python3 -m http.server`, then open http://localhost:8000.
 
-```
-python3 -m http.server
-```
-
-then open http://localhost:8000.
-
-Bundled: [KaTeX](https://katex.org) (MIT) and [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/) (SIL OFL).
+Bundled: [KaTeX](https://katex.org) (MIT), [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) (SIL OFL).

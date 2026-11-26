@@ -7,6 +7,11 @@ export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// Escape < and > inside $...$ so they can't be parsed as HTML tags, e.g. $-1<x<1$.
+export function T(s) {
+  return String(s ?? '').replace(/\$\$[\s\S]+?\$\$|\$[^$]+?\$/g, (m) => m.replace(/</g, '\\lt ').replace(/>/g, '\\gt '));
+}
+
 export function math(el) {
   if (!el || !window.renderMathInElement) return;
   window.renderMathInElement(el, {

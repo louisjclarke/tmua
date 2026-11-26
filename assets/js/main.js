@@ -1,54 +1,47 @@
-import { store, today, addDays, daysBetween, srsDue, srsSchedule, srsEnsure, recordAttempt, mastery, streak, logMinutes } from './store.js';
-import { UNITS, FACTS, unitById, questionById, factById, ALL_QUESTIONS } from './data/units.js';
+import { store, today, addDays, daysBetween, srsDue, srsSchedule, srsEnsure, recordAttempt, streak, logMinutes } from './store.js';
+import { UNITS, FACTS, unitById, questionById, factById } from './data/units.js';
 import { PAPERS, OFFICIAL_LINKS, paperById, convert, CONVERSIONS } from './data/papers.js';
-import { PHASES, timeline, currentPhase, todaysTasks, markDone, attemptScore, scoreHistory, estimatedScore, weakestUnits, nextPaper } from './plan.js';
-import { $, $$, esc, math, LETTERS, fmtClock, fmtDate, toast, ring, lozenge, ask } from './ui.js';
+import { TAGS, TOPIC_WEIGHT, tagOf } from './data/tags.js';
+import { topicStatus, estimate, mockHistory, recordOfficial, updateAbility, officialB, ab } from './model.js';
+import { todayPlan, project, timeToTarget, availability, budgetFor, taskTitle, taskHref, KIND_LABEL } from './planner.js';
+import { freshFor, fromId, GEN_BY_UNIT, generate } from './gen.js';
+import { $, $$, esc, math, LETTERS, fmtClock, fmtDate, toast, lozenge, ask, T } from './ui.js';
 import { runQuiz } from './quiz.js';
 import { strategyHTML } from './strategy.js';
 
 const view = () => document.getElementById('view');
 const s = () => store.get();
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-const TAGS = [
-  ['slip', 'Careless slip'],
-  ['trick', 'Missed the trick'],
-  ['content', "Didn't know the content"],
-  ['misread', 'Misread the question'],
-  ['time', 'Ran out of time'],
-  ['logic', 'Logic error'],
-  ['guess', 'Guessed'],
+const REASONS = [
+  ['slip', 'Careless slip'], ['trick', 'Missed the trick'], ['content', "Didn't know the content"],
+  ['misread', 'Misread the question'], ['time', 'Ran out of time'], ['logic', 'Logic error'], ['guess', 'Guessed'],
 ];
-const tagName = (t) => TAGS.find((x) => x[0] === t)?.[1] || '';
+const reasonName = (t) => REASONS.find((x) => x[0] === t)?.[1] || (t === 'shaky' ? 'Unsure or slow' : '');
+
+export function markDone(id) {
+  store.update((st) => { const t = today(); st.done[t] ||= []; if (!st.done[t].includes(id)) st.done[t].push(id); });
+}
 
 // ───────────── Router ─────────────
 const routes = [
-  [/^#\/?$/, home],
-  [/^#\/welcome$/, welcome],
-  [/^#\/diagnostic$/, diagnostic],
-  [/^#\/learn$/, learn],
-  [/^#\/unit\/([\w-]+)$/, unit],
-  [/^#\/practice\/([\w-]+)$/, practice],
-  [/^#\/mixed$/, mixed],
-  [/^#\/review$/, review],
-  [/^#\/papers$/, papers],
-  [/^#\/mock\/([\w-]+)\/(P1|P2|full)\/(timed|untimed)$/, mock],
-  [/^#\/result\/(\d+)$/, result],
-  [/^#\/tracker$/, tracker],
-  [/^#\/log$/, log],
-  [/^#\/progress$/, progress],
-  [/^#\/plan$/, plan],
-  [/^#\/strategy$/, strategy],
-  [/^#\/settings$/, settings],
+  [/^#\/?$/, home], [/^#\/welcome$/, welcome], [/^#\/diagnostic$/, diagnostic], [/^#\/checkpoint$/, checkpoint],
+  [/^#\/learn$/, learn], [/^#\/unit\/([\w-]+)$/, unit], [/^#\/drill\/([\w-]+)(?:\/(\d+))?$/, drill],
+  [/^#\/review$/, review], [/^#\/redo$/, redo], [/^#\/papers$/, papers],
+  [/^#\/mock\/([\w-]+)\/(P1|P2|full)\/(timed|untimed)(?:\/h([12]))?$/, mock], [/^#\/result\/(\d+)$/, result],
+  [/^#\/tracker$/, tracker], [/^#\/log$/, log], [/^#\/progress$/, progress], [/^#\/plan$/, plan],
+  [/^#\/strategy$/, strategy], [/^#\/settings$/, settings],
 ];
 
 function route() {
   const h = location.hash || '#/';
   if (!s().profile && !/^#\/(welcome|strategy|settings)$/.test(h)) { location.replace('#/welcome'); return; }
   document.body.classList.toggle('exam-mode', h.startsWith('#/mock/'));
+  document.getElementById('moreMenu')?.removeAttribute('open');
   for (const [re, fn] of routes) {
     const m = h.match(re);
     if (m) {
-      $$('.rail a, .tabbar a').forEach((a) => a.classList.toggle('active', h.startsWith(a.getAttribute('href')) && (a.getAttribute('href') !== '#/' || h === '#/')));
+      $$('[data-nav] a').forEach((a) => { const href = a.getAttribute('href'); a.classList.toggle('active', href === '#/' ? h === '#/' : h.startsWith(href)); });
       const v = view(); v.innerHTML = ''; window.scrollTo(0, 0);
       fn(...m.slice(1));
       math(v);
@@ -58,45 +51,39 @@ function route() {
   }
   location.replace('#/');
 }
-
-function page(html) { view().innerHTML = `<div class="page">${html}</div>`; return view().firstElementChild; }
+function page(html, cls = '') { view().innerHTML = `<div class="page ${cls}">${html}</div>`; return view().firstElementChild; }
+const weekLabel = (t) => (['lesson', 'drill', 'paper'].includes(t.kind) ? `${KIND_LABEL[t.kind]}: ${taskTitle(t)}` : taskTitle(t));
+const meter = (pct, level) => `<span class="meter l${level}" role="img" aria-label="${pct}%"><span style="width:${Math.max(4, pct)}%"></span></span>`;
 
 // ───────────── Onboarding ─────────────
 function welcome() {
   const p = s().profile;
-  const def = p?.testDate || addDays(today(), 42);
+  const params = new URLSearchParams(location.search);
+  const def = p?.testDate || params.get('date') || addDays(today(), 42);
+  const av = s().availability || availability({ profile: { hoursPerWeek: p?.hoursPerWeek || 8 } });
   const el = page(`
-    <header class="hero-welcome">
-      <h1>Train for the TMUA on real papers.</h1>
-      <p class="lede">Every topic on the specification, taught and drilled. Every official past paper, sat under real timing and marked here. A plan that fits the days you have left.</p>
-    </header>
-    <form class="sheet setup" id="setup">
-      <h2>Set up your plan</h2>
-      <label class="field"><span>Your first name <em>(optional)</em></span><input name="name" autocomplete="given-name" value="${esc(p?.name || '')}"></label>
+    <header class="lead-head"><h1>${p ? 'Your plan settings' : 'Build your plan'}</h1>
+    <p class="lede">The plan is rebuilt every day from what you've done, aimed at the date and the time you give it here.</p></header>
+    <form class="panel setup" id="setup">
+      <label class="field"><span>First name, optional</span><input name="name" autocomplete="given-name" value="${esc(p?.name || '')}"></label>
       <label class="field"><span>Test date</span><input type="date" name="testDate" required min="${today()}" value="${def}"></label>
-      <label class="field"><span>Hours you can study per week: <strong id="hv">${p?.hoursPerWeek || 8}</strong></span><input type="range" name="hours" min="2" max="30" step="1" value="${p?.hoursPerWeek || 8}"></label>
-      <label class="field"><span>Target score</span>
-        <select name="target">${['5.0', '6.0', '6.5', '7.0', '7.5', '8.0', '9.0'].map((v) => `<option ${v === (p?.target || '7.0') ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-      <p class="muted small">Your progress is saved in this browser only. Export it from Settings to move it to another device.</p>
-      <div class="row gap">
-        <button class="btn primary" type="submit">${p ? 'Save plan' : 'Start with the diagnostic'}</button>
-        ${p ? '' : '<button class="btn quiet" type="submit" name="skip" value="1">Skip the diagnostic</button>'}
-      </div>
-    </form>
-    <section class="pillars">
-      <div><h3>Learn</h3><p>16 units covering Paper 1 maths and Paper 2 logic, each with a lesson, traps, speed moves and practice questions.</p></div>
-      <div><h3>Practise</h3><p>Spaced review brings back what you got wrong until you get it right. Every question shows a worked solution and a fast route.</p></div>
-      <div><h3>Sit real papers</h3><p>Official UAT-UK papers 2016–2023 with a timer, an answer sheet, instant marking and an estimated score.</p></div>
-    </section>`);
+      <label class="field"><span>Target score</span><select name="target">${['5.0', '6.0', '6.5', '7.0', '7.5', '8.0', '8.5', '9.0'].map((v) => `<option ${v === (p?.target || '7.0') ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <fieldset class="field avail"><legend>Minutes you can study on each day</legend>
+        <div class="days">${DAYS.map((d, i) => `<label><span>${d}</span><input type="number" min="0" max="600" step="5" name="d${i}" value="${av[i]}" inputmode="numeric"></label>`).join('')}</div>
+        <p class="small muted" id="weekTotal"></p></fieldset>
+      <div class="row gap"><button class="btn primary" type="submit">${p ? 'Save and replan' : 'Start with the diagnostic'}</button></div>
+    </form>`);
   const f = $('#setup', el);
-  f.hours.addEventListener('input', () => { $('#hv', el).textContent = f.hours.value; });
+  const total = () => { const m = DAYS.reduce((t, _, i) => t + (+f['d' + i].value || 0), 0); $('#weekTotal', el).textContent = `${Math.round(m / 6) / 10} hours a week.`; };
+  f.addEventListener('input', total); total();
   f.addEventListener('submit', (e) => {
     e.preventDefault();
-    const skip = e.submitter?.name === 'skip';
+    const days = DAYS.map((_, i) => Math.max(0, +f['d' + i].value || 0));
     store.update((st) => {
-      st.profile = { name: f.name.value.trim(), testDate: f.testDate.value, hoursPerWeek: +f.hours.value, target: f.target.value, created: st.profile?.created || today() };
+      st.profile = { name: f.name.value.trim(), testDate: f.testDate.value, hoursPerWeek: Math.round(days.reduce((a, b) => a + b, 0) / 60), target: f.target.value, created: st.profile?.created || today() };
+      st.availability = days; st.plans = {};
     });
-    location.hash = p ? '#/plan' : (skip ? '#/' : '#/diagnostic');
+    location.hash = p ? '#/' : '#/diagnostic';
   });
 }
 
@@ -104,365 +91,305 @@ function welcome() {
 function home() {
   const st = s(); const prof = st.profile;
   const D = daysBetween(today(), prof.testDate);
-  const tasks = todaysTasks();
-  const est = estimatedScore();
-  const phase = currentPhase(prof);
-  const mins = st.activity[today()] || 0;
-  const hello = prof.name ? `, ${esc(prof.name)}` : '';
-  page(`
-    <header class="today-head">
-      <div class="countdown">
-        <span class="big-num">${D > 0 ? D : D === 0 ? 'Today' : '—'}</span>
-        <span class="big-label">${D > 1 ? 'days until your TMUA' : D === 1 ? 'day until your TMUA' : D === 0 ? 'is test day. Good luck.' : 'Your test date has passed. Update it in your plan.'}</span>
+  const pl = todayPlan(); const done = new Set(st.done[today()] || []);
+  const est = estimate(); const proj = project(7); const t2t = timeToTarget();
+  const lastActive = Object.keys(st.activity).filter((d) => st.activity[d] >= 1).sort().at(-1);
+  const missed = lastActive ? daysBetween(lastActive, today()) - 1 : 0;
+  const allDone = pl.tasks.length && pl.tasks.every((t) => done.has(t.id) || t.kind === 'rest');
+  const target = parseFloat(prof.target);
+  const el = page(`
+    <section class="today-hero">
+      <div class="count"><span class="display">${D > 0 ? D : D === 0 ? '0' : '–'}</span><span class="count-label">${D > 1 ? 'days to your TMUA' : D === 1 ? 'day to your TMUA' : D === 0 ? 'Test day. Good luck.' : 'Your test date has passed'}</span></div>
+      <div class="scores">
+        <div><span class="score">${est.value.toFixed(1)}</span><span class="small muted">${est.source === 'blend' ? 'estimate now, from your recent papers and topic model' : 'estimate now, from your topic model'}</span></div>
+        <div><span class="score">${proj.projected.toFixed(1)}</span><span class="small muted">projected on test day if you follow the plan</span></div>
       </div>
-      <div class="today-meta">
-        <h1>Today${hello}</h1>
-        <p class="muted">${fmtDate(today(), { weekday: 'long', day: 'numeric', month: 'long' })}. Phase: <a href="#/plan">${PHASES[phase].name}</a>.</p>
-      </div>
-    </header>
-    <div class="today-grid">
-      <section class="sheet tasks">
-        <h2>Your plan for today</h2>
-        ${tasks.length ? `<ol class="checklist">${tasks.map((t) => `
-          <li class="${t.done ? 'done' : ''}">
-            <span class="box" aria-hidden="true">${t.done ? '✓' : ''}</span>
-            <div><a href="${t.href}">${esc(t.title)}</a><p>${esc(t.detail)}</p></div>
-            <span class="mins">${Math.round(t.mins)} min</span>
-          </li>`).join('')}</ol>` : '<p>Nothing scheduled. Pick a unit or a paper.</p>'}
-      </section>
-      <aside class="stack">
-        <section class="sheet stat">
-          <h2>Estimated score</h2>
-          ${est ? `<p class="score-num">${est.value.toFixed(1)}</p><p class="muted small">From your last ${est.n} official paper${est.n > 1 ? 's' : ''}, converted with that year's official table. Target ${esc(prof.target)}.</p>`
-            : '<p class="muted">Sit an official paper and your estimate appears here. Practice questions don\'t count: only real papers predict real scores.</p><a class="btn" href="#/papers">Open the papers</a>'}
-        </section>
-        <section class="sheet stat">
-          <h2>Momentum</h2>
-          <p><strong>${streak()}</strong> day streak. <strong>${Math.round(mins)}</strong> min today.</p>
-          <p class="muted small">${srsDue().length} review card${srsDue().length === 1 ? '' : 's'} due.</p>
-        </section>
-        <section class="sheet stat">
-          <h2>Weakest topics</h2>
-          <ul class="mini-units">${weakestUnits().slice(0, 4).map((u) => { const m = mastery(u.id); return `<li>${ring(m.pct, m.level)}<a href="#/unit/${u.id}">${esc(u.title)}</a></li>`; }).join('')}</ul>
-        </section>
-      </aside>
-    </div>`);
+    </section>
+    ${missed >= 2 ? `<p class="notice">You've had ${missed} days off. Nothing is lost: the plan has been rebuilt around the most valuable work now, and the rest moves forward.</p>` : ''}
+    ${proj.projected < target - 0.05 ? `<p class="notice">At your current hours the model projects ${proj.projected.toFixed(1)} against your target of ${prof.target}. ${t2t.factor ? `About ${Math.round((t2t.factor - 1) * 100)}% more time a week would close the gap.` : 'Even much more time may not close it fully, so make every session count.'} <a href="#/welcome">Change your hours</a>.</p>` : ''}
+    <section class="plan-today">
+      <header class="row between"><h1>Today${prof.name ? `, ${esc(prof.name)}` : ''}</h1>
+        <div class="time-chips" role="group" aria-label="Minutes available today">${[30, 45, 60, 90, 120, 150].map((m) => `<button class="chip ${pl.budget === m ? 'on' : ''}" data-m="${m}">${m} min</button>`).join('')}<span class="small muted">${pl.budget} min planned</span></div>
+      </header>
+      <ol class="tasks">${pl.tasks.map((t) => `
+        <li class="${done.has(t.id) ? 'done' : ''}">
+          <span class="dot" aria-hidden="true"></span>
+          <div class="task-body"><span class="kind">${KIND_LABEL[t.kind]}, ${Math.round(t.mins)} min</span><a class="task-title" href="${taskHref(t)}">${esc(taskTitle(t))}</a><p>${esc(t.why)}</p></div>
+          ${done.has(t.id) ? '<span class="done-mark">Done</span>' : `<a class="btn small" href="${taskHref(t)}">Start</a>`}
+        </li>`).join('') || '<li><div class="task-body"><p>Nothing planned today. Set some minutes above.</p></div></li>'}</ol>
+      ${allDone ? '<p class="notice ok">Today\'s plan is done. If you want more, the next best task is below.</p><button class="btn" id="more">Plan one more task</button>' : ''}
+    </section>
+    <section class="week">
+      <h2>The next six days</h2>
+      <div class="week-grid">${proj.days.slice(1).map((d) => `<div class="day"><strong>${fmtDate(d.date, { weekday: 'short', day: 'numeric' })}</strong><span class="small muted">${d.budget} min</span><ul>${d.tasks.map((t) => `<li>${esc(weekLabel(t))}</li>`).join('') || '<li class="muted">Rest</li>'}</ul></div>`).join('')}</div>
+      <p class="small muted">These days are a forecast. Each morning the plan is rebuilt from what you actually did.</p>
+    </section>`, 'today');
+  $$('.chip', el).forEach((c) => c.addEventListener('click', () => { store.update((x) => { x.todayMins[today()] = +c.dataset.m; }); route(); }));
+  $('#more', el)?.addEventListener('click', () => { store.update((x) => { x.todayMins[today()] = (pl.budget || 0) + 30; }); route(); });
 }
 
-// ───────────── Diagnostic ─────────────
+// ───────────── Diagnostic & checkpoint ─────────────
 function diagnostic() {
-  const qs = UNITS.map((u) => ({ ...u.questions.find((q) => q.diag) || u.questions[0], unit: u.id }));
-  const el = page(`<header><h1>Diagnostic</h1><p class="lede">One question from each of the 16 topics. Work on paper, no calculator, take your time. If you have no idea, say so: guessing hides what you need to learn.</p></header><div id="quiz"></div>`);
+  const qs = UNITS.map((u) => ({ ...(u.questions.find((q) => q.diag) || u.questions[0]), unit: u.id }));
+  const el = page(`<header class="lead-head"><h1>Diagnostic</h1><p class="lede">One question from each of the 16 topics. Work on paper, no calculator. If you have no idea, say so: a guess hides what you need to learn.</p></header><div id="quiz"></div>`);
   runQuiz($('#quiz', el), qs, {
     mode: 'diagnostic', title: 'Diagnostic',
-    onAnswer: (q, correct, secs) => recordAttempt(q.unit, q.id, correct, secs),
+    onAnswer: (q, correct, secs) => recordAttempt(q.unit, q.id, correct, secs, q.d),
     onFinish: (res) => {
-      store.update((st) => { st.diagnostic = { ts: Date.now(), results: Object.fromEntries(res.map((r) => [r.unit, r.correct])) }; });
+      store.update((st) => { st.diagnostic = { ts: Date.now(), results: Object.fromEntries(res.map((r) => [r.unit, r.correct])) }; st.checkpointTs = today(); });
       markDone('diagnostic');
       const n = res.filter((r) => r.correct).length;
-      const box = $('#quiz', el);
-      box.innerHTML = `
-        <section class="sheet">
-          <h2>${n} of ${res.length} correct</h2>
-          <p>Your plan now starts with the topics you missed. Here's how each one went:</p>
-          <ul class="diag-list">${res.map((r) => { const u = unitById(r.unit); return `<li class="${r.correct ? 'ok' : 'no'}"><span class="mark-sym">${r.correct ? '✓' : '✗'}</span><a href="#/unit/${u.id}">${esc(u.title)}</a><span class="muted small">Paper ${u.paper}</span></li>`; }).join('')}</ul>
-          <a class="btn primary" href="#/">Go to today's plan</a>
-        </section>`;
+      $('#quiz', el).innerHTML = `<section class="panel"><h2>${n} of ${res.length} right</h2><p>Your plan is now built around these results.</p>
+        <ul class="result-list">${res.map((r) => `<li class="${r.correct ? 'ok' : 'no'}"><span class="tick">${r.correct ? 'Right' : 'Wrong'}</span><a href="#/unit/${r.unit}">${esc(unitById(r.unit).title)}</a></li>`).join('')}</ul>
+        <a class="btn primary" href="#/">See today's plan</a></section>`;
+    },
+  });
+}
+
+function checkpoint() {
+  const st = s();
+  const pri = UNITS.map((u) => { const a = ab(st, u.id); const stale = a.last ? daysBetween(a.last, today()) : 30; return { u, score: (TOPIC_WEIGHT[u.id] || 0.02) * (1 + stale / 7) / Math.sqrt(1 + a.n) }; }).sort((a, b) => b.score - a.score).slice(0, 12);
+  const qs = pri.map(({ u }, i) => (GEN_BY_UNIT[u.id] ? generate(GEN_BY_UNIT[u.id][i % GEN_BY_UNIT[u.id].length], (Date.now() + i * 101) >>> 0) : { ...u.questions[i % u.questions.length], unit: u.id }));
+  const el = page(`<header class="lead-head"><h1>Weekly checkpoint</h1><p class="lede">Twelve fresh questions on the topics the model is least sure about. Answer honestly: the plan re-aims itself from this.</p></header><div id="quiz"></div>`);
+  runQuiz($('#quiz', el), qs, {
+    mode: 'diagnostic', title: 'Checkpoint',
+    onAnswer: (q, correct, secs) => recordAttempt(q.unit, q.id, correct, secs, q.d),
+    onFinish: (res) => {
+      store.update((x) => { x.checkpointTs = today(); }); markDone('checkpoint');
+      const n = res.filter((r) => r.correct).length;
+      $('#quiz', el).innerHTML = `<section class="panel"><h2>${n} of ${res.length} right</h2><ul class="result-list">${res.map((r) => `<li class="${r.correct ? 'ok' : 'no'}"><span class="tick">${r.correct ? 'Right' : 'Wrong'}</span><a href="#/unit/${r.unit}">${esc(unitById(r.unit).title)}</a></li>`).join('')}</ul><a class="btn primary" href="#/">Back to today</a></section>`;
     },
   });
 }
 
 // ───────────── Learn ─────────────
 function learn() {
-  const group = (p) => UNITS.filter((u) => u.paper === p).map((u) => {
-    const m = mastery(u.id);
-    return `<a class="unit-row" href="#/unit/${u.id}">${ring(m.pct, m.level)}<span class="unit-name"><strong>${esc(u.title)}</strong><span class="muted small">${esc(u.short)}</span></span><span class="unit-state small">${m.label}${m.pct != null ? `, ${m.pct}%` : ''}</span></a>`;
-  }).join('');
+  const row = (u) => { const t = topicStatus(u.id); return `<a class="unit-row" href="#/unit/${u.id}"><span class="unit-name"><strong>${esc(u.title)}</strong><span class="small muted">${esc(u.short)}</span></span><span class="unit-weight small muted">${Math.round(t.weight * 100)}% of questions</span><span class="unit-state">${meter(t.pct, t.level)}<span class="small">${t.label}</span></span></a>`; };
   page(`
-    <header><h1>Learn</h1><p class="lede">Each unit has a lesson, the traps examiners set, the fast routes, and a practice set. A unit becomes secure once you've got 80% of your last four or more questions right.</p></header>
-    <section class="sheet mixed-cta"><h2>Mixed practice</h2><p>Ten questions drawn from your weakest topics, shuffled together. Mixing topics trains you to spot which method a question needs, which is exactly what the exam tests.</p><a class="btn primary" href="#/mixed">Start a mixed set</a></section>
-    <section><h2 class="sec">Paper 1: Applications of mathematical knowledge</h2><div class="unit-list">${group(1)}</div></section>
-    <section><h2 class="sec">Paper 2: Mathematical reasoning</h2><p class="muted">Paper 2 uses all the Paper 1 maths too, plus logic and proof.</p><div class="unit-list">${group(2)}</div></section>`);
+    <header class="lead-head"><h1>Topics</h1><p class="lede">Every topic on the specification, how often it comes up in official papers, and how likely you are to get an exam-level question on it right.</p></header>
+    <section class="block"><h2>Paper 1 maths</h2><div class="unit-list">${UNITS.filter((u) => u.paper === 1).map(row).join('')}</div></section>
+    <section class="block"><h2>Paper 2 logic and proof</h2><div class="unit-list">${UNITS.filter((u) => u.paper === 2).map(row).join('')}</div></section>`);
 }
 
 function unit(id) {
   const u = unitById(id); if (!u) return location.replace('#/learn');
-  const m = mastery(id);
+  const t = topicStatus(id);
   const el = page(`
-    <nav class="crumbs"><a href="#/learn">Learn</a></nav>
-    <header class="unit-head">
-      <div><h1>${esc(u.title)}</h1><p class="muted">Paper ${u.paper}. Specification ${esc(u.spec)}. ${u.questions.length} practice questions.</p></div>
-      <div class="unit-mastery">${ring(m.pct, m.level)}<span>${m.label}</span></div>
-    </header>
-    <article class="sheet lesson">${u.lesson}</article>
-    <div class="row gap sticky-actions">
-      <a class="btn primary" href="#/practice/${u.id}" id="go">Practise this unit</a>
-      <span class="muted small">Untimed. Have a proper go before you look at the solution.</span>
-    </div>`);
-  $('#go', el).addEventListener('click', () => store.update((st) => { (st.units[id] ||= { lessonDone: false, attempts: [] }).lessonDone = true; }));
+    <nav class="crumbs"><a href="#/learn">Topics</a></nav>
+    <header class="unit-head"><div><h1>${esc(u.title)}</h1><p class="muted">Paper ${u.paper}, specification ${esc(u.spec)}. ${Math.round(t.weight * 100)}% of official questions.</p></div>
+      <div class="unit-state big">${meter(t.pct, t.level)}<span>${t.label}${t.n ? `, about ${t.pct}% at exam level` : ''}</span></div></header>
+    <article class="panel lesson">${T(u.lesson)}</article>
+    <div class="row gap sticky-actions"><button class="btn primary" id="go">I've read it: drill this topic</button><a class="btn" href="#/drill/${u.id}/6">Drill without marking the lesson</a></div>`);
+  $('#go', el).addEventListener('click', () => { store.update((st) => { (st.units[id] ||= { lessonDone: false, attempts: [] }).lessonDone = true; }); markDone('lesson:' + id); FACTS.filter((f) => f.unit === id).forEach((f) => srsEnsure('f:' + f.id)); location.hash = `#/drill/${id}/8`; });
 }
 
-function practice(id) {
+function drill(id, n = 8) {
   const u = unitById(id); if (!u) return location.replace('#/learn');
-  const qs = u.questions.map((q) => ({ ...q, unit: u.id }));
-  const el = page(`<nav class="crumbs"><a href="#/learn">Learn</a> <a href="#/unit/${u.id}">${esc(u.title)}</a></nav><div id="quiz"></div>`);
+  n = Math.max(3, Math.min(15, +n || 8));
+  const st = s(); const last = new Map(); (st.units[id]?.attempts || []).forEach((a) => last.set(a.qid, a.correct));
+  const bank = u.questions.filter((q) => last.get(q.id) !== true).map((q) => ({ ...q, unit: id }));
+  const qs = [...bank.slice(0, Math.ceil(n / 2)), ...freshFor(id, n, (Date.now() & 0xffffff) + 17)].slice(0, n);
+  const el = page(`<nav class="crumbs"><a href="#/learn">Topics</a><a href="#/unit/${id}">${esc(u.title)}</a></nav><div id="quiz"></div>`);
   runQuiz($('#quiz', el), qs, {
     title: u.title,
-    onAnswer: (q, correct, secs) => recordAttempt(u.id, q.id, correct, secs),
+    onAnswer: (q, correct, secs) => recordAttempt(id, q.id, correct, secs, q.d),
     onFinish: (res) => {
-      markDone('unit:' + u.id);
-      u.questions.length && FACTS.filter((f) => f.unit === u.id).forEach((f) => srsEnsure('f:' + f.id));
-      const n = res.filter((r) => r.correct).length; const m = mastery(u.id);
-      $('#quiz', el).innerHTML = `
-        <section class="sheet">
-          <h2>${n} of ${res.length} correct</h2>
-          <p>Unit status: <strong>${m.label}</strong>. Missed questions come back in your review queue, along with this unit's key facts.</p>
-          <div class="row gap"><a class="btn primary" href="#/">Back to today</a><a class="btn" href="#/practice/${u.id}">Practise again</a><a class="btn quiet" href="#/review">Review now</a></div>
-          <label class="field"><span>Learned a new trick? Write it in your notebook.</span><textarea id="trick" rows="2" placeholder="e.g. Sum of roots of each quadratic gives the total without solving."></textarea></label>
-          <button class="btn" id="savetrick">Save to notebook</button>
-        </section>`;
-      $('#savetrick', el).addEventListener('click', () => {
-        const v = $('#trick', el).value.trim(); if (!v) return;
-        store.update((st) => st.tricks.push({ ts: Date.now(), text: v, ref: u.title })); $('#trick', el).value = ''; toast('Saved to your tricks notebook');
-      });
+      markDone('drill:' + id); FACTS.filter((f) => f.unit === id).forEach((f) => srsEnsure('f:' + f.id));
+      const k = res.filter((r) => r.correct).length; const t = topicStatus(id);
+      $('#quiz', el).innerHTML = `<section class="panel"><h2>${k} of ${res.length} right</h2>
+        <p>${esc(u.title)} is now <strong>${t.label.toLowerCase()}</strong>: about ${t.pct}% at exam level. Missed questions come back in review.</p>
+        <div class="row gap"><a class="btn primary" href="#/">Back to today</a><a class="btn" href="#/drill/${id}/${n}">Another set</a></div>
+        <label class="field wide"><span>Learned a trick? Note it in one line.</span><textarea id="trick" rows="2"></textarea></label><button class="btn small" id="savetrick">Save to notebook</button></section>`;
+      $('#savetrick', el).addEventListener('click', () => { const v = $('#trick', el).value.trim(); if (!v) return; store.update((x) => x.tricks.push({ ts: Date.now(), text: v, ref: u.title })); $('#trick', el).value = ''; toast('Saved to your notebook'); });
     },
   });
 }
 
-function mixed() {
-  const st = s();
-  const weak = weakestUnits().slice(0, 6).map((u) => u.id);
-  const lastResult = new Map();
-  Object.values(st.units).forEach((u) => u.attempts.forEach((a) => lastResult.set(a.qid, a.correct)));
-  const pool = ALL_QUESTIONS.filter((q) => weak.includes(q.unit))
-    .map((q) => ({ q, w: (lastResult.get(q.id) === true ? 0.2 : lastResult.has(q.id) ? 1.5 : 1) * Math.random() }))
-    .sort((a, b) => b.w - a.w).slice(0, 10).map((x) => x.q);
-  const el = page(`<nav class="crumbs"><a href="#/learn">Learn</a></nav><div id="quiz"></div>`);
-  runQuiz($('#quiz', el), pool, {
-    title: 'Mixed practice',
-    onAnswer: (q, correct, secs) => recordAttempt(q.unit, q.id, correct, secs),
-    onFinish: (res) => {
-      markDone('mixed');
-      const n = res.filter((r) => r.correct).length;
-      $('#quiz', el).innerHTML = `<section class="sheet"><h2>${n} of ${res.length} correct</h2><ul class="diag-list">${res.map((r) => `<li class="${r.correct ? 'ok' : 'no'}"><span class="mark-sym">${r.correct ? '✓' : '✗'}</span><a href="#/unit/${r.unit}">${esc(unitById(r.unit).title)}</a></li>`).join('')}</ul><div class="row gap"><a class="btn primary" href="#/">Back to today</a><a class="btn" href="#/mixed">Another mixed set</a></div></section>`;
-    },
-  });
-}
-
-// ───────────── Review (spaced repetition) ─────────────
+// ───────────── Review ─────────────
 function review() {
-  const due = srsDue();
+  const due = srsDue().filter((k) => !k.startsWith('o:'));
   if (!due.length) {
-    page(`<header><h1>Review</h1></header><section class="sheet"><h2>Nothing due right now</h2><p>Questions you get wrong and the key facts from units you've practised come back here on a schedule: tomorrow, then 3, 7, 14 and 30 days later. Each correct recall pushes the next one further out.</p><a class="btn primary" href="#/learn">Practise a unit</a></section>`);
+    page(`<header class="lead-head"><h1>Review</h1></header><section class="panel"><h2>Nothing due right now</h2><p>Questions you miss and the key facts of topics you've studied come back here after 1, 3, 7, 14, 30 and 60 days. Each correct recall pushes the next one further out.</p>${srsDue().length ? '<a class="btn primary" href="#/redo">Redo official questions</a>' : '<a class="btn primary" href="#/">Back to today</a>'}</section>`);
     return;
   }
-  const qKeys = due.filter((k) => k.startsWith('q:')).slice(0, 15);
-  const fKeys = due.filter((k) => k.startsWith('f:')).slice(0, 20);
-  const el = page(`<header><h1>Review</h1><p class="lede">${fKeys.length} fact card${fKeys.length === 1 ? '' : 's'} and ${qKeys.length} question${qKeys.length === 1 ? '' : 's'} due. Say the answer out loud or write it before you reveal it.</p></header><div id="rv"></div>`);
-  const box = $('#rv', el);
-  let fi = 0; const t0 = Date.now();
-  const finish = () => { markDone('review'); logMinutes((Date.now() - t0) / 60000); box.innerHTML = `<section class="sheet"><h2>Review done</h2><p>Come back tomorrow for the next batch.</p><a class="btn primary" href="#/">Back to today</a></section>`; };
+  const qKeys = due.filter((k) => !k.startsWith('f:')).slice(0, 15); const fKeys = due.filter((k) => k.startsWith('f:')).slice(0, 20);
+  const el = page(`<header class="lead-head"><h1>Review</h1><p class="lede">${fKeys.length} fact${fKeys.length === 1 ? '' : 's'} and ${qKeys.length} question${qKeys.length === 1 ? '' : 's'} due. Say or write the answer before you reveal it.</p></header><div id="rv"></div>`);
+  const box = $('#rv', el); let fi = 0; const t0 = Date.now();
+  const finish = () => { markDone('review'); logMinutes((Date.now() - t0) / 60000); box.innerHTML = `<section class="panel"><h2>Review done</h2><a class="btn primary" href="#/">Back to today</a></section>`; };
   const doQuestions = () => {
-    if (!qKeys.length) return finish();
-    const qs = qKeys.map((k) => questionById(k.slice(2))).filter(Boolean);
-    runQuiz(box, qs, { title: 'Review', onAnswer: (q, c, secs) => recordAttempt(q.unit, q.id, c, secs), onFinish: finish });
+    const qs = qKeys.map((k) => (k.startsWith('g:') ? fromId(k) : questionById(k.slice(2)))).filter(Boolean);
+    if (!qs.length) return finish();
+    runQuiz(box, qs, { title: 'Review', onAnswer: (q, c, secs) => { recordAttempt(q.unit, q.id, c, secs, q.d); if (q.gen) srsSchedule(q.id, c); }, onFinish: finish });
   };
   const showFact = () => {
     if (fi >= fKeys.length) return doQuestions();
-    const f = factById(fKeys[fi].slice(2));
-    if (!f) { fi++; return showFact(); }
-    box.innerHTML = `
-      <article class="sheet flash">
-        <p class="muted small">Card ${fi + 1} of ${fKeys.length}. ${esc(unitById(f.unit)?.title || '')}</p>
-        <div class="flash-front">${f.front}</div>
-        <div class="flash-back" hidden>${f.back}</div>
-        <div class="row gap"><button class="btn primary" id="reveal">Show answer</button></div>
-        <div class="row gap" id="grade" hidden><button class="btn ok" id="got">I knew it</button><button class="btn no" id="miss">I didn't</button></div>
-      </article>`;
+    const f = factById(fKeys[fi].slice(2)); if (!f) { fi++; return showFact(); }
+    box.innerHTML = `<article class="panel flash"><p class="small muted">${fi + 1} of ${fKeys.length}, ${esc(unitById(f.unit)?.title || '')}</p>
+      <div class="flash-front">${T(f.front)}</div><div class="flash-back" hidden>${T(f.back)}</div>
+      <div class="row gap center" id="rev"><button class="btn primary" id="reveal">Show answer</button></div>
+      <div class="row gap center" id="grade" hidden><button class="btn primary" id="got">I knew it</button><button class="btn" id="miss">I didn't</button></div></article>`;
     math(box);
-    $('#reveal', box).addEventListener('click', () => { $('.flash-back', box).hidden = false; $('#reveal', box).parentElement.hidden = true; $('#grade', box).hidden = false; $('#got', box).focus(); });
+    $('#reveal', box).addEventListener('click', () => { $('.flash-back', box).hidden = false; $('#rev', box).hidden = true; $('#grade', box).hidden = false; $('#got', box).focus(); });
     $('#got', box).addEventListener('click', () => { srsSchedule(fKeys[fi], true); fi++; showFact(); });
     $('#miss', box).addEventListener('click', () => { srsSchedule(fKeys[fi], false); fi++; showFact(); });
   };
   showFact();
 }
 
+// Redo official questions you missed, a few days later, without notes.
+function redo() {
+  const due = srsDue().filter((k) => k.startsWith('o:')).slice(0, 5);
+  if (!due.length) { page(`<header class="lead-head"><h1>Redo</h1></header><section class="panel"><h2>Nothing to redo today</h2><p>Official questions you get wrong come back here three days after you mark the paper.</p><a class="btn primary" href="#/">Back to today</a></section>`); return; }
+  const el = page(`<header class="lead-head"><h1>Redo official questions</h1><p class="lede">You got these wrong a few days ago. Solve each one cold, then check.</p></header><div id="rd"></div>`);
+  const box = $('#rd', el); let i = 0;
+  const show = () => {
+    if (i >= due.length) { markDone('redo'); box.innerHTML = `<section class="panel"><h2>Done</h2><a class="btn primary" href="#/">Back to today</a></section>`; return; }
+    const [, pid, part, qs] = due[i].split(':'); const q = +qs; const P = paperById(pid); const tag = tagOf(pid, part, q);
+    const key = (part === 'P1' ? P.a1 : P.a2)[q]; const pdf = (part === 'P1' ? P.p1 : P.p2) + `#page=${tag?.p || 1}&view=FitH`;
+    box.innerHTML = `<section class="redo"><div class="redo-paper"><iframe title="${esc(P.label)} ${part} question ${q + 1}" src="${pdf}"></iframe></div>
+      <div class="panel redo-side"><p class="small muted">${i + 1} of ${due.length}</p><h2>${esc(P.label)} ${part === 'P1' ? 'Paper 1' : 'Paper 2'}, question ${q + 1}</h2>
+        <p class="small muted">${esc(unitById(tag?.u)?.title || '')}. <a href="${pdf}" target="_blank" rel="noopener">Open the paper at this page</a>.</p>
+        <div class="lozs big" role="radiogroup" aria-label="Your answer">${LETTERS.map((L) => `<button class="lz" data-l="${L}" role="radio" aria-checked="false" aria-label="${L}">${lozenge(L)}</button>`).join('')}</div>
+        <div id="out" aria-live="polite"></div></div></section>`;
+    $$('.lz', box).forEach((b) => b.addEventListener('click', () => {
+      const ok = b.dataset.l === key;
+      $$('.lz', box).forEach((x) => { x.disabled = true; x.querySelector('.loz').classList.toggle('on', x === b); if (x.dataset.l === key) x.classList.add('right'); });
+      store.update((st) => { if (tag) updateAbility(st, tag.u, ok, officialB(part, q), 0.5); });
+      srsSchedule(due[i], ok);
+      $('#out', box).innerHTML = `<p class="verdict ${ok ? 'ok' : 'no'}">${ok ? 'Right this time.' : `Still not it: the answer is ${key}. It'll come back again tomorrow.`}</p><div class="row gap"><a class="btn" href="${part === 'P1' ? P.p1w : P.p2w}" target="_blank" rel="noopener">Worked answers</a><button class="btn primary" id="nx">Next</button></div>`;
+      $('#nx', box).addEventListener('click', () => { i++; show(); }); $('#nx', box).focus();
+    }));
+  };
+  show();
+}
+
 // ───────────── Papers ─────────────
 function papers() {
   const st = s();
-  const row = (p) => {
-    const cell = (part) => {
-      const a = st.attempts.filter((x) => x.paperId === p.id && x.finished && (x.part === part || x.part === 'full')).at(-1);
-      if (!a) return `<span class="muted small">Not sat</span>`;
-      return `<a class="small" href="#/result/${st.attempts.indexOf(a)}"><strong>${a.raw[part]}</strong>/20</a>`;
-    };
-    return `<tr>
-      <th scope="row">${esc(p.label)}</th>
-      <td>${cell('P1')}</td><td>${cell('P2')}</td>
-      <td class="paper-actions"><div>
-        <details class="menu"><summary class="btn small">Sit</summary><div class="menu-pop">
-          <a href="#/mock/${p.id}/full/timed">Full test, timed (2 × 75 min)</a>
-          <a href="#/mock/${p.id}/P1/timed">Paper 1, timed</a>
-          <a href="#/mock/${p.id}/P2/timed">Paper 2, timed</a>
-          <a href="#/mock/${p.id}/P1/untimed">Paper 1, untimed</a>
-          <a href="#/mock/${p.id}/P2/untimed">Paper 2, untimed</a>
-        </div></details>
-        <a class="small" href="${p.p1}" target="_blank" rel="noopener">P1 pdf</a>
-        <a class="small" href="${p.p2}" target="_blank" rel="noopener">P2 pdf</a>
-      </div></td></tr>`;
+  const cell = (p, part) => {
+    const a = st.attempts.filter((x) => x.paperId === p.id && x.finished && (x.part === part || x.part === 'full')).at(-1);
+    const open = st.attempts.find((x) => x.paperId === p.id && !x.finished && x.part === part);
+    if (a) return `<a href="#/result/${st.attempts.indexOf(a)}"><strong>${a.raw[part]}</strong> of 20</a>`;
+    if (open) return `<a href="#/mock/${p.id}/${part}/${open.mode}">In progress</a>`;
+    return '<span class="muted">Not sat</span>';
   };
-  const nl = nextPaper('learn'); const ne = nextPaper('exam');
+  const row = (p) => `<tr><th scope="row">${esc(p.label)}</th><td>${cell(p, 'P1')}</td><td>${cell(p, 'P2')}</td>
+    <td class="acts"><details class="menu"><summary class="btn small">Sit</summary><div class="menu-pop">
+      <a href="#/mock/${p.id}/full/timed">Full test, timed</a><a href="#/mock/${p.id}/P1/timed">Paper 1, timed</a><a href="#/mock/${p.id}/P2/timed">Paper 2, timed</a><a href="#/mock/${p.id}/P1/untimed">Paper 1, untimed</a><a href="#/mock/${p.id}/P2/untimed">Paper 2, untimed</a></div></details></td></tr>`;
   page(`
-    <header><h1>Official papers</h1><p class="lede">Every official TMUA paper, opened straight from UAT-UK's website beside an answer sheet. Mark it here, tag your mistakes, and get an estimated score.</p></header>
-    <section class="sheet order">
-      <h2>What order to sit them in</h2>
-      <ol class="steps">
-        <li><strong>Specimen and 2016–2019, untimed.</strong> They're relatively easier. Use them to learn techniques: stare at a question until you find the method. ${nl ? `Next up: <a href="#/mock/${nl.paper.id}/${nl.part}/untimed">${nl.paper.label} ${nl.part === 'P1' ? 'Paper 1' : 'Paper 2'}</a>.` : 'Done.'}</li>
-        <li><strong>2020–2023, timed.</strong> Save these for exam-condition practice once your topics are secure. ${ne ? `Next up: <a href="#/mock/${ne.paper.id}/full/timed">${ne.paper.label} full test</a>.` : 'Done.'}</li>
-        <li><strong>Pearson VUE practice tests.</strong> The real test is on screen. Sit the official practice tests in the real interface in your final weeks: <a href="https://www.pearsonvue.com/us/en/uatuk.html" target="_blank" rel="noopener">open them on Pearson VUE</a> (desktop only).</li>
-      </ol>
-    </section>
+    <header class="lead-head"><h1>Official papers</h1><p class="lede">Every TMUA paper UAT-UK has published, opened from their website beside an answer sheet, marked here and scored on that year's conversion table. Your plan schedules them for you; this is the full list.</p></header>
     <div class="table-wrap"><table class="papers">
-      <thead><tr><th scope="col">Paper</th><th scope="col">Paper 1</th><th scope="col">Paper 2</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
-      <tbody>
-        <tr class="group"><td colspan="4">For learning (untimed)</td></tr>
-        ${PAPERS.filter((p) => p.stage === 'learn').map(row).join('')}
-        <tr class="group"><td colspan="4">For timed mocks</td></tr>
-        ${PAPERS.filter((p) => p.stage === 'exam').map(row).join('')}
-      </tbody></table></div>
-    <p class="muted small">Papers, worked answers and answer keys are © UAT-UK and open from their website. Estimated scores use each year's official conversion table (raw mark out of 40). UAT-UK has published no table since October 2024 and the current scale may differ slightly, so treat every estimate as a guide.</p>`);
+      <thead><tr><th scope="col">Paper</th><th scope="col">Paper 1</th><th scope="col">Paper 2</th><th scope="col"><span class="sr-only">Sit</span></th></tr></thead>
+      <tbody><tr class="group"><td colspan="4">For learning, untimed</td></tr>${PAPERS.filter((p) => p.stage === 'learn').map(row).join('')}
+      <tr class="group"><td colspan="4">For timed mocks</td></tr>${PAPERS.filter((p) => p.stage === 'exam').map(row).join('')}</tbody></table></div>
+    <section class="panel two">
+      <div><h2>October 2024 to now</h2><p>Since the TMUA moved on screen in October 2024, UAT-UK hasn't published any sitting's questions, so no paper after 2023 exists publicly. UAT-UK says the specification and question style are unchanged, which is why the 2016–2023 archive is still the real thing.</p></div>
+      <div><h2>Practise the real interface</h2><p>UAT-UK's two on-screen practice tests run in the actual Pearson VUE software. The plan sends you to them in your final weeks. They need a desktop computer.</p>
+        <div class="row gap"><a class="btn" href="https://www.pearsonvue.com/us/en/redirects/uatuk/tmua-sample1.html" target="_blank" rel="noopener">Specimen test</a><a class="btn" href="https://www.pearsonvue.com/us/en/redirects/uatuk/tmua-sample2.html" target="_blank" rel="noopener">Sample exam</a></div></div>
+    </section>
+    <p class="small muted">Papers, worked answers and answer keys are © UAT-UK and open from their website. Scores use each year's official conversion table; UAT-UK has published none since 2024, so treat them as estimates.</p>`);
   $$('details.menu').forEach((d) => d.addEventListener('toggle', () => { if (d.open) $$('details.menu').forEach((o) => o !== d && (o.open = false)); }));
 }
 
 // ───────────── Mock exam ─────────────
 const PART_SECS = 75 * 60;
-function mock(paperId, part, mode) {
+function mock(paperId, part, mode, half) {
   const p = paperById(paperId); if (!p) return location.replace('#/papers');
-  const st = s();
-  // Resume an unfinished attempt with the same settings, or start a new one.
-  let idx = st.attempts.findIndex((a) => !a.finished && a.paperId === paperId && a.part === part && a.mode === mode);
+  half = half ? +half : 0;
+  let idx = s().attempts.findIndex((a) => !a.finished && a.paperId === paperId && a.part === part && a.mode === mode);
   if (idx < 0) {
     store.update((x) => x.attempts.push({ paperId, part, mode, ts: Date.now(), finished: false, stage: part === 'full' ? 'P1' : part, answers: { P1: Array(20).fill(null), P2: Array(20).fill(null) }, flags: { P1: [], P2: [] }, elapsed: { P1: 0, P2: 0 }, raw: { P1: 0, P2: 0 }, review: { P1: {}, P2: {} } }));
     idx = s().attempts.length - 1;
   }
   const A = () => s().attempts[idx];
   let started = false; let lastTick = Date.now(); let timer;
+  const range = half === 1 ? [0, 10] : half === 2 ? [10, 20] : [0, 20];
 
   const shell = () => {
-    const a = A(); const sp = a.stage;
-    const pdf = sp === 'P1' ? p.p1 : p.p2;
+    const a = A(); const sp = a.stage; const pdf = sp === 'P1' ? p.p1 : p.p2;
     view().innerHTML = `
       <div class="exam">
         <header class="exam-bar">
-          <a class="exam-exit" href="#/papers" aria-label="Leave the mock (progress is saved)">Leave</a>
-          <div class="exam-title"><strong>${esc(p.label)} ${sp === 'P1' ? 'Paper 1' : 'Paper 2'}</strong><span class="muted small">${mode === 'timed' ? 'Timed, 75 minutes' : 'Untimed'}${a.part === 'full' ? `, part ${sp === 'P1' ? '1' : '2'} of 2` : ''}</span></div>
-          <div class="exam-clock" role="timer" aria-live="off"><span id="clock">${mode === 'timed' ? fmtClock(PART_SECS - a.elapsed[sp]) : fmtClock(a.elapsed[sp])}</span><span class="small muted">${mode === 'timed' ? 'remaining' : 'elapsed'}</span></div>
+          <a class="exam-exit" href="#/">Leave and save</a>
+          <div class="exam-title"><strong>${esc(p.label)} ${sp === 'P1' ? 'Paper 1' : 'Paper 2'}</strong><span class="small muted">${mode === 'timed' ? '75 minutes' : 'Untimed'}${a.part === 'full' ? `, part ${sp === 'P1' ? 1 : 2} of 2` : ''}${half ? `, questions ${range[0] + 1}–${range[1]} today` : ''}</span></div>
+          <div class="exam-clock" role="timer"><span id="clock">${mode === 'timed' ? fmtClock(PART_SECS - a.elapsed[sp]) : fmtClock(a.elapsed[sp])}</span><span class="small muted">${mode === 'timed' ? 'left' : 'so far'}</span></div>
+          ${half === 1 ? '<button class="btn" id="pause">Stop here for today</button>' : ''}
           <button class="btn primary" id="finish">${a.part === 'full' && sp === 'P1' ? 'Finish Paper 1' : 'Finish and mark'}</button>
         </header>
         <div class="exam-tabs" role="tablist"><button role="tab" aria-selected="true" data-pane="paper">Question paper</button><button role="tab" aria-selected="false" data-pane="sheet">Answer sheet <span id="cnt"></span></button></div>
         <div class="exam-body">
-          <section class="pane paper-pane" data-pane="paper">
-            <div class="pdf-tools small"><span class="muted">Official paper from UAT-UK.</span> <a href="${pdf}" target="_blank" rel="noopener">Open in a new tab</a> if it doesn't show here.</div>
-            <iframe title="${esc(p.label)} ${sp} question paper" src="${pdf}#view=FitH"></iframe>
-          </section>
-          <section class="pane sheet-pane" data-pane="sheet" aria-label="Answer sheet">
-            <div class="answer-sheet">
-              <p class="small muted sheet-note">Mark one answer per question. No negative marking: never leave one blank. Flag any you want to come back to.</p>
-              <ol class="ans-rows">${Array.from({ length: 20 }, (_, i) => `
-                <li class="ans-row" data-q="${i}">
-                  <span class="qn">${i + 1}</span>
-                  <span class="lozs" role="radiogroup" aria-label="Question ${i + 1}">${LETTERS.map((L) => `<button type="button" class="lz" role="radio" aria-checked="false" aria-label="${L}" data-l="${L}">${lozenge(L)}</button>`).join('')}</span>
-                  <button type="button" class="flag" aria-pressed="false" title="Flag to come back">⚑</button>
-                </li>`).join('')}</ol>
-            </div>
-          </section>
+          <section class="paper-pane" data-pane="paper"><div class="pdf-tools small"><span class="muted">Official paper from UAT-UK.</span> <a href="${pdf}" target="_blank" rel="noopener">Open in a new tab</a> if it doesn't show here.</div><iframe title="${esc(p.label)} ${sp} question paper" src="${pdf}#view=FitH${half === 2 ? `&page=${TAGS[p.id]?.[sp]?.[10]?.p || 1}` : ''}"></iframe></section>
+          <section class="sheet-pane" data-pane="sheet" aria-label="Answer sheet"><div class="answer-sheet">
+            <p class="small muted">One answer per question. Wrong answers cost nothing, so never leave one blank. Flag any to come back to.</p>
+            <ol class="ans-rows">${Array.from({ length: 20 }, (_, i) => `<li class="ans-row ${i < range[0] || i >= range[1] ? 'out' : ''}" data-q="${i}"><span class="qn">${i + 1}</span><span class="lozs" role="radiogroup" aria-label="Question ${i + 1}">${LETTERS.map((L) => `<button type="button" class="lz" role="radio" aria-checked="false" aria-label="${L}" data-l="${L}">${lozenge(L)}</button>`).join('')}</span><button type="button" class="flag" aria-pressed="false" aria-label="Flag question ${i + 1}">Flag</button></li>`).join('')}</ol>
+          </div></section>
         </div>
       </div>`;
     paint();
-    $$('.exam-tabs [role=tab]').forEach((t) => t.addEventListener('click', () => {
-      $$('.exam-tabs [role=tab]').forEach((x) => x.setAttribute('aria-selected', x === t));
-      $('.exam-body').dataset.show = t.dataset.pane;
-    }));
+    $$('.exam-tabs [role=tab]').forEach((t) => t.addEventListener('click', () => { $$('.exam-tabs [role=tab]').forEach((x) => x.setAttribute('aria-selected', x === t)); $('.exam-body').dataset.show = t.dataset.pane; }));
     $('.ans-rows').addEventListener('click', (e) => {
-      const row = e.target.closest('.ans-row'); if (!row) return; const q = +row.dataset.q; const stg = A().stage;
-      const lz = e.target.closest('.lz');
+      const r = e.target.closest('.ans-row'); if (!r) return; const q = +r.dataset.q; const stg = A().stage; const lz = e.target.closest('.lz');
       if (lz) store.update((x) => { const ans = x.attempts[idx].answers[stg]; ans[q] = ans[q] === lz.dataset.l ? null : lz.dataset.l; });
       if (e.target.closest('.flag')) store.update((x) => { const f = x.attempts[idx].flags[stg]; const k = f.indexOf(q); k >= 0 ? f.splice(k, 1) : f.push(q); });
       paint();
     });
     $('#finish').addEventListener('click', finishPart);
+    $('#pause')?.addEventListener('click', () => { save(); clearInterval(timer); markDone(`paper:${p.id}:${part}:h1`); logMinutes(1); toast('Saved. The plan schedules questions 11–20 next.'); location.hash = '#/'; });
     $('.exam-exit').addEventListener('click', () => { save(); clearInterval(timer); });
     start();
   };
-
   const paint = () => {
     const a = A(); const sp = a.stage; const ans = a.answers[sp];
-    $$('.ans-row').forEach((row) => {
-      const q = +row.dataset.q;
-      row.querySelectorAll('.lz').forEach((b) => { const on = ans[q] === b.dataset.l; b.setAttribute('aria-checked', on); b.querySelector('.loz').classList.toggle('on', on); });
-      const fl = a.flags[sp].includes(q); const fb = row.querySelector('.flag'); fb.setAttribute('aria-pressed', fl); row.classList.toggle('flagged', fl);
+    $$('.ans-row').forEach((r) => {
+      const q = +r.dataset.q;
+      r.querySelectorAll('.lz').forEach((b) => { const on = ans[q] === b.dataset.l; b.setAttribute('aria-checked', on); b.querySelector('.loz').classList.toggle('on', on); });
+      const fl = a.flags[sp].includes(q); r.querySelector('.flag').setAttribute('aria-pressed', fl); r.classList.toggle('flagged', fl);
     });
-    const n = ans.filter(Boolean).length; const c = $('#cnt'); if (c) c.textContent = `(${n}/20)`;
+    const c = $('#cnt'); if (c) c.textContent = `${ans.filter(Boolean).length} of 20`;
   };
-
-  const save = () => {
-    const now = Date.now(); const dt = (now - lastTick) / 1000; lastTick = now;
-    if (!started) return;
-    store.update((x) => { const a = x.attempts[idx]; a.elapsed[a.stage] += dt; });
-  };
-
+  const save = () => { const now = Date.now(); const dt = (now - lastTick) / 1000; lastTick = now; if (started) store.update((x) => { const a = x.attempts[idx]; a.elapsed[a.stage] += dt; }); };
   const start = () => {
     started = true; lastTick = Date.now();
     timer = setInterval(() => {
       if (!document.body.contains($('#clock'))) { clearInterval(timer); return; }
-      save();
-      const a = A(); const e = a.elapsed[a.stage];
-      if (mode === 'timed') {
-        const left = PART_SECS - e; $('#clock').textContent = fmtClock(left);
-        $('.exam-clock').classList.toggle('low', left <= 300);
-        if (left <= 0) { clearInterval(timer); toast('Time is up. Pens down.'); finishPart(true); }
-      } else $('#clock').textContent = fmtClock(e);
+      save(); const a = A(); const e = a.elapsed[a.stage];
+      if (mode === 'timed') { const left = PART_SECS - e; $('#clock').textContent = fmtClock(left); $('.exam-clock').classList.toggle('low', left <= 300); if (left <= 0) { clearInterval(timer); toast('Time is up.'); finishPart(true); } } else $('#clock').textContent = fmtClock(e);
     }, 1000);
   };
-
   async function finishPart(forced) {
     const a = A(); const sp = a.stage; const blanks = a.answers[sp].filter((x) => !x).length;
-    if (forced !== true && blanks && !(await ask(`${blanks} question${blanks > 1 ? 's are' : ' is'} still blank. There's no negative marking, so a guess can only help.`, { yes: 'Finish anyway', no: 'Keep going' }))) return;
-    save(); clearInterval(timer);
-    logMinutes(a.elapsed[sp] / 60);
+    if (forced !== true && blanks && !(await ask(`${blanks} question${blanks > 1 ? 's are' : ' is'} still blank. Wrong answers cost nothing, so a guess can only help.`, { yes: 'Finish anyway', no: 'Keep going' }))) return;
+    save(); clearInterval(timer); logMinutes(a.elapsed[sp] / 60);
     if (a.part === 'full' && sp === 'P1') {
       store.update((x) => { x.attempts[idx].stage = 'P2'; });
-      view().innerHTML = `<div class="page"><section class="sheet interlude"><h1>Paper 1 done</h1><p>In the real test Paper 2 follows straight on. Take a breath, then start Paper 2 when you're ready: its 75 minutes begin when you press start.</p><button class="btn primary" id="go2">Start Paper 2</button></section></div>`;
-      $('#go2').addEventListener('click', shell);
-      return;
+      view().innerHTML = `<div class="page"><section class="panel interlude"><h1>Paper 1 done</h1><p>In the real test Paper 2 follows straight on. Its 75 minutes start when you press the button.</p><button class="btn primary" id="go2">Start Paper 2</button></section></div>`;
+      $('#go2').addEventListener('click', shell); return;
     }
-    // Mark
     store.update((x) => {
       const at = x.attempts[idx];
       for (const pp of at.part === 'full' ? ['P1', 'P2'] : [at.part]) {
         const key = pp === 'P1' ? p.a1 : p.a2;
         at.raw[pp] = at.answers[pp].reduce((n, v, i) => n + (v === key[i] ? 1 : 0), 0);
+        recordOfficial(x, p.id, pp, at.answers[pp], key);
+        at.answers[pp].forEach((v, q) => { if (v !== key[q]) x.srs[`o:${p.id}:${pp}:${q}`] = { box: 2, due: addDays(today(), 3) }; });
       }
       at.finished = true; at.finishedTs = Date.now();
     });
     const a2 = A();
-    markDone(`paper:${p.id}:${a2.part}`); if (a2.part === 'full') { markDone(`paper:${p.id}:P1`); markDone(`paper:${p.id}:P2`); }
+    [`paper:${p.id}:${a2.part}`, `paper:${p.id}:${a2.part}:h2`, ...(a2.part === 'full' ? [`paper:${p.id}:P1`, `paper:${p.id}:P2`] : [])].forEach(markDone);
     location.hash = `#/result/${idx}`;
   }
-
   const a = A();
   if (a.finished) { location.replace(`#/result/${idx}`); return; }
   if (a.elapsed[a.stage] === 0) {
-    view().innerHTML = `<div class="page"><section class="sheet interlude">
+    view().innerHTML = `<div class="page"><section class="panel interlude">
       <h1>${esc(p.label)} ${part === 'full' ? 'full test' : part === 'P1' ? 'Paper 1' : 'Paper 2'}</h1>
-      <ul class="rules">
-        <li>${mode === 'timed' ? `${part === 'full' ? 'Two papers of 75 minutes, back to back' : '75 minutes'}. The clock starts when you press start and the paper is marked automatically when it runs out.` : 'Untimed. The clock counts up so you can see how long you took, but nothing stops you.'}</li>
-        <li>No calculator. Work on paper beside the screen, as in the real test.</li>
-        <li>Don't open the worked answers until you've finished.</li>
-        <li>Your answers save as you go. If you leave, you can carry on later from the Papers page.</li>
+      <ul class="plain">
+        <li>${mode === 'timed' ? `${part === 'full' ? 'Two 75-minute papers back to back' : '75 minutes'}. It's marked automatically when time runs out.` : half ? `Untimed, split over two sittings: questions ${range[0] + 1}–${range[1]} today.` : 'Untimed. The clock counts up so you can see your pace, but nothing stops you.'}</li>
+        <li>No calculator. Work on paper beside the screen, as you will on test day.</li>
+        <li>Leave the worked answers until you've finished.</li>
       </ul>
-      <button class="btn primary" id="begin">Start ${part === 'P2' ? 'Paper 2' : 'Paper 1'}</button>
-    </section></div>`;
+      <button class="btn primary" id="begin">Start</button></section></div>`;
     $('#begin').addEventListener('click', shell);
   } else shell();
 }
@@ -470,50 +397,33 @@ function mock(paperId, part, mode) {
 // ───────────── Results ─────────────
 function result(i) {
   const a = s().attempts[+i]; if (!a?.finished) return location.replace('#/papers');
-  const p = paperById(a.paperId); const sc = attemptScore(a);
-  const parts = a.part === 'full' ? ['P1', 'P2'] : [a.part];
-  const cell = (pp, q) => {
-    const key = (pp === 'P1' ? p.a1 : p.a2)[q]; const mine = a.answers[pp][q]; const ok = mine === key;
-    const rv = a.review[pp][q] || {};
-    return `<tr class="${ok ? (rv.shaky ? 'shaky' : 'ok') : mine ? 'no' : 'blank'}" data-pp="${pp}" data-q="${q}">
-      <th scope="row">${q + 1}${a.flags[pp].includes(q) ? ' <span title="Flagged">⚑</span>' : ''}</th>
-      <td>${mine || '—'}</td><td>${key}</td>
-      <td class="mark-sym">${ok ? '✓' : '✗'}</td>
-      <td>${ok
-        ? `<label class="small chk"><input type="checkbox" class="shaky" ${rv.shaky ? 'checked' : ''}> Unsure or slow</label>`
-        : `<select class="tag" aria-label="Why was question ${q + 1} wrong?"><option value="">Why?</option>${TAGS.map(([v, l]) => `<option value="${v}" ${rv.tag === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}</td>
-      <td><input class="note" placeholder="${ok ? 'Note (optional)' : 'What will you do differently?'}" value="${esc(rv.note || '')}" aria-label="Note for question ${q + 1}"></td>
-    </tr>`;
+  const p = paperById(a.paperId); const full = a.part === 'full';
+  const raw = full ? a.raw.P1 + a.raw.P2 : a.raw[a.part]; const score = convert(p.table, full ? raw : raw * 2);
+  const parts = full ? ['P1', 'P2'] : [a.part];
+  const row = (pp, q) => {
+    const key = (pp === 'P1' ? p.a1 : p.a2)[q]; const mine = a.answers[pp][q]; const ok = mine === key; const rv = a.review[pp][q] || {}; const tag = tagOf(p.id, pp, q);
+    return `<tr class="${ok ? (rv.shaky ? 'shaky' : 'ok') : 'no'}" data-pp="${pp}" data-q="${q}"><th scope="row">${q + 1}</th><td>${mine || 'Blank'}</td><td>${key}</td><td class="small">${esc(unitById(tag?.u)?.title || '')}</td>
+      <td>${ok ? `<label class="chk small"><input type="checkbox" class="shaky" ${rv.shaky ? 'checked' : ''}> Unsure or slow</label>` : `<select class="tag" aria-label="Why was question ${q + 1} wrong?"><option value="">Why?</option>${REASONS.map(([v, l]) => `<option value="${v}" ${rv.tag === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}</td>
+      <td><input class="note" placeholder="${ok ? 'Note' : 'What will you do differently?'}" value="${esc(rv.note || '')}" aria-label="Note for question ${q + 1}"></td></tr>`;
   };
   const el = page(`
     <nav class="crumbs"><a href="#/papers">Papers</a></nav>
-    <header class="result-head">
-      <div>
-        <h1>${esc(p.label)} ${a.part === 'full' ? 'full test' : a.part === 'P1' ? 'Paper 1' : 'Paper 2'}</h1>
-        <p class="muted">${a.mode === 'timed' ? 'Timed' : 'Untimed'}. ${parts.map((pp) => `${pp === 'P1' ? 'Paper 1' : 'Paper 2'}: <strong>${a.raw[pp]}/20</strong> in ${fmtClock(a.elapsed[pp])}`).join('. ')}.</p>
-      </div>
-      <div class="result-score">
-        <span class="score-num">${sc.score.toFixed(1)}</span>
-        <span class="small muted">${sc.exact ? `Estimated TMUA score: ${sc.raw}/40 on the ${p.table} conversion` : `Single-paper estimate: ${sc.raw}/20 doubled on the ${p.table} conversion`}</span>
-      </div>
-    </header>
-    <section class="sheet">
+    <header class="result-head"><div><h1>${esc(p.label)} ${full ? 'full test' : a.part === 'P1' ? 'Paper 1' : 'Paper 2'}</h1>
+      <p class="muted">${parts.map((pp) => `${pp === 'P1' ? 'Paper 1' : 'Paper 2'}: ${a.raw[pp]} of 20 in ${fmtClock(a.elapsed[pp])}`).join('. ')}. ${a.mode === 'timed' ? 'Timed.' : 'Untimed.'}</p></div>
+      <div class="result-score"><span class="display">${score.toFixed(1)}</span><span class="small muted">${full ? `${raw} of 40 on the ${p.table} table` : `${raw} of 20, doubled, on the ${p.table} table`}</span></div></header>
+    <section class="panel">
       <h2>Mark your paper</h2>
-      <p class="muted">For every wrong answer, pick why it went wrong. Tick "Unsure or slow" on any you got right by luck or took too long over: they count as yellow in your tracker. Then read the official worked answers for every red and yellow question.</p>
-      <div class="row gap">${parts.map((pp) => `<a class="btn" href="${pp === 'P1' ? p.p1w : p.p2w}" target="_blank" rel="noopener">${pp === 'P1' ? 'Paper 1' : 'Paper 2'} worked answers</a>`).join('')}<a class="btn quiet" href="#/tracker">Open tracker</a></div>
-      ${parts.map((pp) => `
-        <h3>${pp === 'P1' ? 'Paper 1' : 'Paper 2'}</h3>
-        <div class="table-wrap"><table class="marktab"><thead><tr><th scope="col">Q</th><th scope="col">You</th><th scope="col">Key</th><th scope="col"><span class="sr-only">Mark</span></th><th scope="col">Status</th><th scope="col">Note</th></tr></thead>
-        <tbody>${Array.from({ length: 20 }, (_, q) => cell(pp, q)).join('')}</tbody></table></div>`).join('')}
+      <p>Pick a reason for every wrong answer and tick "Unsure or slow" on any right answer you weren't sure of. Your topic levels have already been updated, and every wrong question comes back for a cold redo in three days.</p>
+      <div class="row gap">${parts.map((pp) => `<a class="btn" href="${pp === 'P1' ? p.p1w : p.p2w}" target="_blank" rel="noopener">${pp === 'P1' ? 'Paper 1' : 'Paper 2'} worked answers</a>`).join('')}<a class="btn" href="#/tracker">Tracker</a></div>
+      ${parts.map((pp) => `<h3>${pp === 'P1' ? 'Paper 1' : 'Paper 2'}</h3><div class="table-wrap"><table class="marktab"><thead><tr><th scope="col">Q</th><th scope="col">You</th><th scope="col">Key</th><th scope="col">Topic</th><th scope="col">Status</th><th scope="col">Note</th></tr></thead><tbody>${Array.from({ length: 20 }, (_, q) => row(pp, q)).join('')}</tbody></table></div>`).join('')}
     </section>`);
   const upd = (tr, fn) => {
     const pp = tr.dataset.pp; const q = +tr.dataset.q;
     store.update((x) => {
       const at = x.attempts[+i]; const rv = (at.review[pp][q] ||= {}); fn(rv);
-      // Keep the mistake log in sync with tagged questions.
-      const ref = `${p.label} ${pp === 'P1' ? 'P1' : 'P2'} Q${q + 1}`;
+      const ref = `${p.label} ${pp} Q${q + 1}`;
       x.log = x.log.filter((l) => !(l.attempt === +i && l.ref === ref));
-      if (rv.tag || rv.shaky) x.log.push({ ts: at.finishedTs || Date.now(), attempt: +i, ref, tag: rv.tag || 'shaky', note: rv.note || '', pdf: pp === 'P1' ? p.p1w : p.p2w });
+      if (rv.tag || rv.shaky) x.log.push({ ts: at.finishedTs || Date.now(), attempt: +i, ref, tag: rv.tag || 'shaky', note: rv.note || '', pdf: pp === 'P1' ? p.p1w : p.p2w, unit: tagOf(p.id, pp, q)?.u });
     });
   };
   $$('.marktab tr[data-q]', el).forEach((tr) => {
@@ -523,60 +433,48 @@ function result(i) {
   });
 }
 
-// ───────────── Tracker (the colour-coded spreadsheet) ─────────────
+// ───────────── Tracker ─────────────
 function tracker() {
   const st = s(); const rows = [];
-  st.attempts.forEach((a, i) => {
-    if (!a.finished) return;
-    const p = paperById(a.paperId);
-    for (const pp of a.part === 'full' ? ['P1', 'P2'] : [a.part]) rows.push({ i, a, p, pp });
-  });
+  st.attempts.forEach((a, i) => { if (!a.finished) return; const p = paperById(a.paperId); for (const pp of a.part === 'full' ? ['P1', 'P2'] : [a.part]) rows.push({ i, a, p, pp }); });
   const cell = ({ a, p, pp }, q) => {
     const key = (pp === 'P1' ? p.a1 : p.a2)[q]; const mine = a.answers[pp][q]; const rv = a.review[pp][q] || {};
-    const cls = mine === key ? (rv.shaky ? 'y' : 'g') : mine ? 'r' : 'r blank';
-    const lbl = rv.tag ? tagName(rv.tag) : rv.shaky ? 'Unsure or slow' : mine === key ? 'Correct' : mine ? 'Wrong' : 'Blank';
-    return `<td class="${cls}" title="Q${q + 1}: ${esc(lbl)}${rv.note ? ' – ' + esc(rv.note) : ''}">${rv.tag ? `<span>${rv.tag}</span>` : ''}</td>`;
+    const cls = mine === key ? (rv.shaky ? 'y' : 'g') : 'r';
+    const lbl = rv.tag ? reasonName(rv.tag) : rv.shaky ? 'Unsure or slow' : mine === key ? 'Right' : mine ? 'Wrong' : 'Blank';
+    return `<td class="${cls}" title="Q${q + 1}, ${esc(unitById(tagOf(p.id, pp, q)?.u)?.title || '')}: ${esc(lbl)}${rv.note ? '. ' + esc(rv.note) : ''}"><span class="sr-only">${esc(lbl)}</span></td>`;
   };
-  const tally = {}; TAGS.forEach(([t]) => (tally[t] = 0));
-  st.log.forEach((l) => { if (tally[l.tag] != null) tally[l.tag]++; });
+  const tally = Object.fromEntries(REASONS.map(([t]) => [t, 0])); st.log.forEach((l) => { if (tally[l.tag] != null) tally[l.tag]++; });
+  const byTopic = {}; rows.forEach(({ a, p, pp }) => a.answers[pp].forEach((v, q) => { const u = tagOf(p.id, pp, q)?.u; if (!u) return; byTopic[u] ||= [0, 0]; byTopic[u][1]++; if (v === (pp === 'P1' ? p.a1 : p.a2)[q]) byTopic[u][0]++; }));
+  const max = Math.max(1, ...Object.values(tally));
   page(`
-    <header><h1>Tracker</h1><p class="lede">One row per paper sat. Green: right. Yellow: right but unsure or slow. Red: wrong or blank. The patterns tell you what to practise next.</p></header>
-    ${rows.length ? `
-    <div class="table-wrap tracker-wrap"><table class="tracker">
-      <thead><tr><th scope="col">Paper</th><th scope="col">Time</th>${Array.from({ length: 20 }, (_, q) => `<th scope="col">${q + 1}</th>`).join('')}<th scope="col">Mark</th></tr></thead>
-      <tbody>${rows.map((r) => `<tr><th scope="row"><a href="#/result/${r.i}">${esc(r.p.label)} ${r.pp}</a></th><td class="time">${fmtClock(r.a.elapsed[r.pp])}${r.a.mode === 'untimed' ? '*' : ''}</td>${Array.from({ length: 20 }, (_, q) => cell(r, q)).join('')}<td class="num">${r.a.raw[r.pp]}</td></tr>`).join('')}</tbody>
-    </table></div>
-    <p class="muted small">* untimed. Hover or tap a cell for its note.</p>
-    <section class="sheet"><h2>Why marks were lost</h2><ul class="bars">${TAGS.map(([t, l]) => { const max = Math.max(1, ...Object.values(tally)); return `<li><span>${l}</span><span class="bar"><span style="width:${(100 * tally[t]) / max}%"></span></span><span class="num">${tally[t]}</span></li>`; }).join('')}</ul>
-    <p class="muted small">Mostly slips? Slow down on the easy questions and check units and signs. Mostly missed tricks? Do more untimed papers and write each new trick in your notebook. Mostly content? Go back to the matching unit.</p></section>`
-    : '<section class="sheet"><h2>No papers sat yet</h2><p>Sit an official paper and mark it, and it appears here as a row of coloured cells.</p><a class="btn primary" href="#/papers">Open the papers</a></section>'}`);
+    <header class="lead-head"><h1>Tracker</h1><p class="lede">One row per paper. Green is right, yellow is right but unsure or slow, orange is wrong or blank.</p></header>
+    ${rows.length ? `<div class="table-wrap"><table class="tracker"><thead><tr><th scope="col">Paper</th><th scope="col">Time</th>${Array.from({ length: 20 }, (_, q) => `<th scope="col">${q + 1}</th>`).join('')}<th scope="col">Mark</th></tr></thead>
+      <tbody>${rows.map((r) => `<tr><th scope="row"><a href="#/result/${r.i}">${esc(r.p.label)} ${r.pp}</a></th><td class="time">${fmtClock(r.a.elapsed[r.pp])}</td>${Array.from({ length: 20 }, (_, q) => cell(r, q)).join('')}<td class="num">${r.a.raw[r.pp]}</td></tr>`).join('')}</tbody></table></div>
+    <div class="split">
+      <section class="panel"><h2>Why marks were lost</h2><ul class="bars">${REASONS.map(([t, l]) => `<li><span>${l}</span><span class="meter l0"><span style="width:${(100 * tally[t]) / max}%"></span></span><span class="num">${tally[t]}</span></li>`).join('')}</ul></section>
+      <section class="panel"><h2>Official questions by topic</h2><ul class="bars">${Object.entries(byTopic).sort((x, y) => x[1][0] / x[1][1] - y[1][0] / y[1][1]).map(([u, [r, n]]) => `<li><a href="#/unit/${u}">${esc(unitById(u).title)}</a>${meter(Math.round((100 * r) / n), r / n < 0.35 ? 1 : r / n < 0.6 ? 2 : r / n < 0.8 ? 3 : 4)}<span class="num">${r} of ${n}</span></li>`).join('')}</ul></section>
+    </div>`
+    : '<section class="panel"><h2>No papers sat yet</h2><p>Every official paper you mark appears here as a row of coloured cells.</p><a class="btn primary" href="#/papers">Papers</a></section>'}`);
 }
 
-// ───────────── Mistake log + tricks ─────────────
+// ───────────── Mistakes and tricks ─────────────
 function log() {
   const st = s();
   const el = page(`
-    <header><h1>Mistakes and tricks</h1><p class="lede">Your mistake log fills in as you mark papers. Re-solve each one without notes a few days later, then tick it off.</p></header>
-    <section class="sheet">
-      <h2>Mistake log</h2>
-      <div class="row gap filters"><label class="small">Show <select id="filt"><option value="">all reasons</option>${TAGS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}<option value="shaky">Unsure or slow</option></select></label><label class="small chk"><input type="checkbox" id="hideFixed" checked> Hide re-solved</label></div>
-      <ul class="loglist" id="ll"></ul>
-    </section>
-    <section class="sheet">
-      <h2>Tricks notebook</h2>
-      <p class="muted">Every new technique you meet, in one line. Read it before every mock.</p>
-      <form id="tf" class="row gap"><input id="tt" placeholder="e.g. Counting solutions? Sketch both sides and count crossings." aria-label="New trick"><button class="btn">Add</button></form>
-      <ul class="tricks">${st.tricks.slice().reverse().map((t) => `<li><p>${esc(t.text)}</p><span class="muted small">${esc(t.ref || '')} ${new Date(t.ts).toLocaleDateString('en-GB')}</span></li>`).join('') || '<li class="muted">No tricks yet.</li>'}</ul>
-    </section>`);
+    <header class="lead-head"><h1>Mistakes and tricks</h1><p class="lede">Every tagged mistake from your papers, and every technique worth keeping. Read the notebook before each mock.</p></header>
+    <div class="split">
+      <section class="panel"><h2>Mistake log</h2>
+        <div class="row gap"><label class="small">Show <select id="filt"><option value="">all reasons</option>${REASONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}<option value="shaky">Unsure or slow</option></select></label><label class="chk small"><input type="checkbox" id="hideFixed" checked> Hide re-solved</label></div>
+        <ul class="loglist" id="ll"></ul></section>
+      <section class="panel"><h2>Tricks notebook</h2>
+        <form id="tf" class="row gap"><input id="tt" placeholder="Counting solutions? Sketch both sides." aria-label="New trick"><button class="btn small">Add</button></form>
+        <ul class="tricks">${st.tricks.slice().reverse().map((t) => `<li><p>${esc(t.text)}</p><span class="small muted">${esc(t.ref || '')}, ${new Date(t.ts).toLocaleDateString('en-GB')}</span></li>`).join('') || '<li class="muted">No tricks yet.</li>'}</ul></section>
+    </div>`);
   const draw = () => {
     const f = $('#filt', el).value; const hide = $('#hideFixed', el).checked;
     const items = s().log.map((l, k) => ({ ...l, k })).filter((l) => (!f || l.tag === f) && (!hide || !l.fixed)).reverse();
-    $('#ll', el).innerHTML = items.length ? items.map((l) => `
-      <li class="${l.fixed ? 'fixed' : ''}"><label class="chk"><input type="checkbox" data-k="${l.k}" ${l.fixed ? 'checked' : ''}> <strong>${esc(l.ref)}</strong></label>
-      <span class="tagpill t-${l.tag}">${esc(l.tag === 'shaky' ? 'Unsure or slow' : tagName(l.tag))}</span>
-      ${l.note ? `<p>${esc(l.note)}</p>` : ''}${l.pdf ? `<a class="small" href="${l.pdf}" target="_blank" rel="noopener">Worked answers</a>` : ''}</li>`).join('')
-      : '<li class="muted">Nothing here yet. Tag the questions you get wrong after marking a paper.</li>';
-    $$('#ll input', el).forEach((c) => c.addEventListener('change', () => { store.update((x) => { x.log[+c.dataset.k].fixed = c.checked; }); markDone('log'); draw(); }));
+    $('#ll', el).innerHTML = items.length ? items.map((l) => `<li class="${l.fixed ? 'fixed' : ''}"><label class="chk"><input type="checkbox" data-k="${l.k}" ${l.fixed ? 'checked' : ''}> <strong>${esc(l.ref)}</strong></label><span class="pill">${esc(reasonName(l.tag))}</span>${l.unit ? `<a class="small" href="#/unit/${l.unit}">${esc(unitById(l.unit)?.title || '')}</a>` : ''}${l.note ? `<p>${esc(l.note)}</p>` : ''}${l.pdf ? `<a class="small" href="${l.pdf}" target="_blank" rel="noopener">Worked answers</a>` : ''}</li>`).join('') : '<li class="muted">Nothing here yet. Tag wrong answers after marking a paper.</li>';
+    $$('#ll input', el).forEach((c) => c.addEventListener('change', () => { store.update((x) => { x.log[+c.dataset.k].fixed = c.checked; }); draw(); }));
   };
   $('#filt', el).addEventListener('change', draw); $('#hideFixed', el).addEventListener('change', draw); draw();
   $('#tf', el).addEventListener('submit', (e) => { e.preventDefault(); const v = $('#tt', el).value.trim(); if (!v) return; store.update((x) => x.tricks.push({ ts: Date.now(), text: v, ref: 'Notebook' })); route(); });
@@ -584,46 +482,55 @@ function log() {
 
 // ───────────── Progress ─────────────
 function chart(hist) {
-  const W = 640; const H = 240; const L = 34; const R = 12; const T = 12; const B = 28;
-  const n = hist.length; const x = (k) => L + (n === 1 ? (W - L - R) / 2 : (k * (W - L - R)) / (n - 1)); const y = (v) => T + ((9 - v) * (H - T - B)) / 8;
-  const grid = [1, 3, 4.5, 5, 7, 9].map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="${v === 4.5 || v === 7 ? 'ref' : 'g'}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('');
-  const pts = hist.map((h, k) => `${x(k)},${y(h.score)}`).join(' ');
-  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Estimated score after each paper">
-    ${grid}<text x="${W - R}" y="${y(4.5) - 5}" text-anchor="end" class="lbl">typical candidate 4.5</text><text x="${W - R}" y="${y(7) - 5}" text-anchor="end" class="lbl">top 10%, 7.0</text>
-    <polyline points="${pts}" class="line"/>
-    ${hist.map((h, k) => `<circle cx="${x(k)}" cy="${y(h.score)}" r="${h.exact ? 5 : 3.5}" class="${h.exact ? 'full' : 'part'}"><title>${esc(paperById(h.a.paperId).label)} ${h.a.part}: ${h.score.toFixed(1)}</title></circle>`).join('')}
-  </svg>`;
+  const W = 680; const H = 260; const L = 34; const R = 12; const T = 14; const B = 26; const n = hist.length;
+  const x = (k) => L + (n === 1 ? (W - L - R) / 2 : (k * (W - L - R)) / (n - 1)); const y = (v) => T + ((9 - v) * (H - T - B)) / 8;
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Score after each paper">
+    ${[1, 3, 5, 7, 9].map((v) => `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('')}
+    <rect x="${L}" y="${y(9)}" width="${W - L - R}" height="${y(7) - y(9)}" class="band"/><text x="${W - R - 6}" y="${y(7) - 8}" text-anchor="end" class="lbl">top 10% of candidates</text>
+    <polyline points="${hist.map((h, k) => `${x(k)},${y(h.score)}`).join(' ')}" class="line"/>
+    ${hist.map((h, k) => `<circle cx="${x(k)}" cy="${y(h.score)}" r="${h.exact ? 6 : 4}" class="${h.exact ? 'full' : 'part'}"><title>${esc(paperById(h.a.paperId).label)} ${h.a.part}: ${h.score.toFixed(1)}</title></circle>`).join('')}</svg>`;
 }
 
 function progress() {
-  const st = s(); const hist = scoreHistory();
+  const st = s(); const hist = mockHistory(); const est = estimate(); const pr = project(0);
   const qCount = Object.values(st.units).reduce((n, u) => n + u.attempts.length, 0);
-  const qRight = Object.values(st.units).reduce((n, u) => n + u.attempts.filter((a) => a.correct).length, 0);
   const totalMin = Object.values(st.activity).reduce((a, b) => a + b, 0);
   const days = Array.from({ length: 56 }, (_, k) => addDays(today(), k - 55));
-  const est = estimatedScore();
   page(`
-    <header><h1>Progress</h1></header>
+    <header class="lead-head"><h1>Progress</h1></header>
     <div class="kpis">
-      <div><span class="score-num">${est ? est.value.toFixed(1) : '–'}</span><span class="small muted">estimated score</span></div>
+      <div><span class="display">${est.value.toFixed(1)}</span><span class="small muted">estimate now</span></div>
+      <div><span class="display">${pr.projected.toFixed(1)}</span><span class="small muted">projected on test day</span></div>
       <div><span class="kpi">${hist.length}</span><span class="small muted">papers marked</span></div>
-      <div><span class="kpi">${qCount}</span><span class="small muted">questions practised${qCount ? `, ${Math.round((100 * qRight) / qCount)}% right` : ''}</span></div>
-      <div><span class="kpi">${(totalMin / 60).toFixed(1)}</span><span class="small muted">hours studied</span></div>
+      <div><span class="kpi">${qCount}</span><span class="small muted">questions practised</span></div>
+      <div><span class="kpi">${(totalMin / 60).toFixed(1)}</span><span class="small muted">hours studied, ${streak()} day streak</span></div>
     </div>
-    <section class="sheet"><h2>Estimated score after each paper</h2>${hist.length ? chart(hist) + '<p class="muted small">Large dots: full tests. Small dots: single papers (doubled, so less reliable). The real test\'s measurement error is about 0.6 either way, so watch the trend, not one result.</p>' : '<p class="muted">Sit and mark an official paper to start your chart.</p>'}</section>
-    <section class="sheet"><h2>Topics</h2><ul class="bars topics">${UNITS.map((u) => { const m = mastery(u.id); return `<li><a href="#/unit/${u.id}">${esc(u.title)}</a><span class="bar lvl${m.level}"><span style="width:${m.pct ?? 0}%"></span></span><span class="small">${m.label}</span></li>`; }).join('')}</ul></section>
-    <section class="sheet"><h2>Last eight weeks</h2><div class="heat" role="img" aria-label="Minutes studied per day">${days.map((d) => { const m = st.activity[d] || 0; const lv = m === 0 ? 0 : m < 20 ? 1 : m < 60 ? 2 : m < 120 ? 3 : 4; return `<span class="h${lv}" title="${fmtDate(d)}: ${Math.round(m)} min"></span>`; }).join('')}</div></section>`);
+    <section class="panel"><h2>Score after each official paper</h2>${hist.length ? chart(hist) + '<p class="small muted">Large points are full tests; small points are single papers, doubled. UAT-UK puts the test\'s own measurement error at about 0.6, so read the trend, not one point.</p>' : '<p class="muted">Your first marked paper starts this chart.</p>'}</section>
+    <section class="panel"><h2>Topics, weighted by how often they're tested</h2><ul class="bars topics">${UNITS.slice().sort((a, b) => (TOPIC_WEIGHT[b.id] || 0) - (TOPIC_WEIGHT[a.id] || 0)).map((u) => { const t = topicStatus(u.id); return `<li><a href="#/unit/${u.id}">${esc(u.title)}</a>${meter(t.pct, t.level)}<span class="small">${t.label}</span></li>`; }).join('')}</ul></section>
+    <section class="panel"><h2>Last eight weeks</h2><div class="heat" role="img" aria-label="Minutes studied each day">${days.map((d) => { const m = st.activity[d] || 0; const lv = m === 0 ? 0 : m < 20 ? 1 : m < 60 ? 2 : m < 120 ? 3 : 4; return `<span class="h${lv}" title="${fmtDate(d)}: ${Math.round(m)} min"></span>`; }).join('')}</div></section>`);
 }
 
 // ───────────── Plan ─────────────
 function plan() {
-  const prof = s().profile; const { D, phases } = timeline(prof); const cur = currentPhase(prof);
-  const total = phases.reduce((n, p) => n + p.days, 0) || 1;
+  const prof = s().profile; const pr = project(14); const t2t = timeToTarget(); const av = availability();
   page(`
-    <header><h1>Your plan</h1><p class="lede">${D > 0 ? `${D} days to go, about ${prof.hoursPerWeek} hours a week.` : 'Set a future test date to build a plan.'} The plan adapts: you move on from Foundations early once your topics are secure, and stay longer if they aren't.</p></header>
-    <div class="phasebar" role="list">${phases.map((p) => `<div role="listitem" class="ph ${p.id} ${p.id === cur ? 'cur' : ''}" style="flex:${p.days / total}"><strong>${PHASES[p.id].name}</strong><span class="small">${fmtDate(p.start)}–${fmtDate(p.end)}</span></div>`).join('')}</div>
-    <ol class="phases">${phases.map((p) => `<li class="${p.id === cur ? 'cur' : ''}"><h3>${PHASES[p.id].name}${p.id === cur ? ' <span class="now">now</span>' : ''}</h3><p>${PHASES[p.id].blurb}</p></li>`).join('')}</ol>
-    <section class="sheet"><h2>Change your plan</h2><p>Test date ${fmtDate(prof.testDate, { day: 'numeric', month: 'long', year: 'numeric' })}. Target ${esc(prof.target)}. ${prof.hoursPerWeek} hours a week.</p><a class="btn" href="#/welcome">Edit</a></section>`);
+    <header class="lead-head"><h1>Your plan</h1><p class="lede">Rebuilt every day from your results. Each task is chosen for the most marks it can add per minute, so a missed day only moves work along; nothing is skipped.</p></header>
+    <div class="kpis">
+      <div><span class="display">${pr.projected.toFixed(1)}</span><span class="small muted">projected on ${fmtDate(prof.testDate, { day: 'numeric', month: 'long' })}</span></div>
+      <div><span class="kpi">${prof.target}</span><span class="small muted">your target</span></div>
+      <div><span class="kpi">${Math.round(av.reduce((a, b) => a + b, 0) / 6) / 10}</span><span class="small muted">hours a week</span></div>
+      <div><span class="kpi">${pr.papersUsed} of ${PAPERS.length * 2}</span><span class="small muted">official paper parts you'll have sat</span></div>
+    </div>
+    ${pr.projected < parseFloat(prof.target) - 0.05 ? `<p class="notice">${t2t.factor ? `The model needs about ${Math.round((t2t.factor - 1) * 100)}% more weekly time to reach ${prof.target}.` : `Reaching ${prof.target} looks out of reach on this timeline, even with far more time; the plan will still get you as high as it can.`}</p>` : ''}
+    <section class="panel"><h2>The next two weeks</h2><ol class="fortnight">${pr.days.map((d) => `<li><div class="fd"><strong>${fmtDate(d.date, { weekday: 'long', day: 'numeric', month: 'short' })}</strong><span class="small muted">${d.budget} min</span></div><ul>${d.tasks.map((t) => `<li>${esc(weekLabel(t))} <span class="muted small">${Math.round(t.mins)} min</span></li>`).join('') || '<li class="muted">Rest</li>'}</ul></li>`).join('')}</ol></section>
+    <section class="panel"><h2>How the plan decides</h2><ul class="plain">
+      <li>Every answer you give updates a level for each of the 16 topics. Official papers count too: each question is tagged to its topic.</li>
+      <li>A topic's value is how often it's tested times how much one more session would raise your chance of getting it right. Weak, frequently tested topics come first; topics you haven't touched lately slowly drift down and come back.</li>
+      <li>Reviews come first each day, then redos of official questions you missed, then the best lessons, drills and papers that fit your time.</li>
+      <li>Official papers are rationed so they last to test day. Older ones are for learning, untimed; 2020–2023 are for timed mocks once you're ready or the date is close.</li>
+      <li>A weekly checkpoint re-measures the topics the model is least sure of.</li>
+    </ul><p class="small muted">The projection is a model, not a promise: it assumes you do the plan and learn at a typical rate. Your real papers correct it as you go.</p></section>
+    <a class="btn" href="#/welcome">Change date, target or hours</a>`);
 }
 
 function strategy() { page(strategyHTML(CONVERSIONS, OFFICIAL_LINKS)); }
@@ -632,30 +539,24 @@ function strategy() { page(strategyHTML(CONVERSIONS, OFFICIAL_LINKS)); }
 function settings() {
   const st = s();
   const el = page(`
-    <header><h1>Settings</h1></header>
-    <section class="sheet"><h2>Appearance</h2>
-      <div class="row gap" role="radiogroup" aria-label="Theme">${[['auto', 'Match my device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<label class="chk"><input type="radio" name="theme" value="${v}" ${st.settings.theme === v ? 'checked' : ''}> ${l}</label>`).join('')}</div></section>
-    <section class="sheet"><h2>Your data</h2><p>Progress is stored only in this browser. Export a file to back it up or move it to another device, then import it there.</p>
-      <div class="row gap"><button class="btn" id="exp">Export progress</button><label class="btn">Import progress<input type="file" id="imp" accept="application/json" hidden></label><button class="btn no" id="rst">Delete all progress</button></div></section>
-    <section class="sheet"><h2>About</h2><p>TMUA Trainer is an independent study tool, not affiliated with UAT-UK, Cambridge University Press & Assessment or Pearson VUE. Past papers, worked answers and answer keys belong to UAT-UK and open from their website. All practice questions and lessons on this site are original.</p></section>`);
+    <header class="lead-head"><h1>Settings</h1></header>
+    <section class="panel"><h2>Plan</h2><p>Test date, target and the minutes you have each day.</p><a class="btn" href="#/welcome">Edit plan settings</a></section>
+    <section class="panel"><h2>Appearance</h2><div class="row gap" role="radiogroup" aria-label="Theme">${[['dark', 'Graphite'], ['light', 'Light'], ['auto', 'Match my device']].map(([v, l]) => `<label class="chk"><input type="radio" name="theme" value="${v}" ${st.settings.theme === v ? 'checked' : ''}> ${l}</label>`).join('')}</div></section>
+    <section class="panel"><h2>Your data</h2><p>Everything is stored in this browser only. Export a file to back it up or move it to another device.</p>
+      <div class="row gap"><button class="btn" id="exp">Export progress</button><label class="btn">Import progress<input type="file" id="imp" accept="application/json" hidden></label><button class="btn danger" id="rst">Delete all progress</button></div></section>
+    <section class="panel"><h2>About</h2><p>An independent study tool, not affiliated with UAT-UK, Cambridge University Press & Assessment or Pearson VUE. Official papers, worked answers and keys belong to UAT-UK and open from their website. Lessons and practice questions here are original.</p></section>`);
   $$('input[name=theme]', el).forEach((r) => r.addEventListener('change', () => { store.update((x) => { x.settings.theme = r.value; }); applyTheme(); }));
-  $('#exp', el).addEventListener('click', () => {
-    const blob = new Blob([store.export()], { type: 'application/json' }); const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = `tmua-progress-${today()}.json`; a.click(); URL.revokeObjectURL(url);
-  });
-  $('#imp', el).addEventListener('change', async (e) => {
-    const f = e.target.files[0]; if (!f) return;
-    try { store.import(await f.text()); toast('Progress imported'); applyTheme(); location.hash = '#/'; } catch (err) { toast(err.message || 'Could not read that file'); }
-  });
-  $('#rst', el).addEventListener('click', async () => { if (await ask('Delete all your progress in this browser? This cannot be undone. Export a backup first if you might want it.', { yes: 'Delete everything', danger: true })) { store.reset(); location.hash = '#/welcome'; } });
+  $('#exp', el).addEventListener('click', () => { const url = URL.createObjectURL(new Blob([store.export()], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = `tmua-progress-${today()}.json`; a.click(); URL.revokeObjectURL(url); });
+  $('#imp', el).addEventListener('change', async (e) => { const f = e.target.files[0]; if (!f) return; try { store.import(await f.text()); toast('Progress imported'); applyTheme(); location.hash = '#/'; } catch (err) { toast(err.message || 'That file could not be read'); } });
+  $('#rst', el).addEventListener('click', async () => { if (await ask('Delete all progress in this browser? This cannot be undone.', { yes: 'Delete everything', danger: true })) { store.reset(); location.hash = '#/welcome'; } });
 }
 
 function applyTheme() {
-  const t = s().settings.theme;
-  document.documentElement.dataset.theme = t === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t;
+  const t = s().settings.theme || 'dark';
+  document.documentElement.dataset.theme = t === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : t;
 }
 
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
 window.addEventListener('hashchange', route);
 applyTheme();
 route();

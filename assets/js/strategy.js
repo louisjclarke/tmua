@@ -8,7 +8,7 @@ export function strategyHTML(CONV, LINKS) {
   return `
   <header><h1>How to beat the TMUA</h1><p class="lede">The test rewards speed at spotting the right technique. Everything below is about getting there.</p></header>
 
-  <nav class="toc sheet" aria-label="On this page"><ol>
+  <nav class="toc panel" aria-label="On this page"><ol>
     <li><a href="#s-score">How the score works</a></li>
     <li><a href="#s-time">Timing in the exam</a></li>
     <li><a href="#s-short">Five shortcuts</a></li>
@@ -18,7 +18,7 @@ export function strategyHTML(CONV, LINKS) {
     <li><a href="#s-links">Official resources</a></li>
   </ol></nav>
 
-  <section class="sheet prose" id="s-score">
+  <section class="panel prose" id="s-score">
     <h2>How the score works</h2>
     <p>Two papers of 20 multiple-choice questions, 75 minutes each, no calculator. Each right answer is one mark, and wrong answers cost nothing. Your raw mark out of 40 becomes one score from 1.0 to 9.0. The scale is set so a typical candidate scores about 4.5 and roughly 10% score above 7.0.</p>
     <p>Here's how many marks out of 40 each score needed in the years official tables were published:</p>
@@ -27,7 +27,7 @@ export function strategyHTML(CONV, LINKS) {
     <p class="muted small">UAT-UK has published no conversion table since taking over the test in 2024, so the current scale may differ a little. UAT-UK's technical report puts the standard error of measurement at about 0.6 on the 1.0–9.0 scale, so any single result is a little noisy.</p>
   </section>
 
-  <section class="sheet prose" id="s-time">
+  <section class="panel prose" id="s-time">
     <h2>Timing in the exam</h2>
     <ul>
       <li><strong>3 minutes 45 seconds per question</strong> on average. Some take 40 seconds; some take 6 minutes. Don't let one question eat three others.</li>
@@ -37,7 +37,7 @@ export function strategyHTML(CONV, LINKS) {
     </ul>
   </section>
 
-  <section class="sheet prose" id="s-short">
+  <section class="panel prose" id="s-short">
     <h2>Five shortcuts to try before long working</h2>
     <p>You get no extra marks for doing it the long way. Before you start pages of algebra, run this checklist:</p>
     <ol class="steps">
@@ -49,7 +49,7 @@ export function strategyHTML(CONV, LINKS) {
     </ol>
   </section>
 
-  <section class="sheet prose" id="s-p2">
+  <section class="panel prose" id="s-p2">
     <h2>Paper 2 method</h2>
     <ul>
       <li><strong>Translate words into arrows first.</strong> "Only if" means "then". "Sufficient" means the condition implies the statement; "necessary" means the statement implies the condition. Write it down every time.</li>
@@ -59,7 +59,7 @@ export function strategyHTML(CONV, LINKS) {
     </ul>
   </section>
 
-  <section class="sheet prose" id="s-prac">
+  <section class="panel prose" id="s-prac">
     <h2>How to practise</h2>
     <p>This is the method that recent high scorers describe and the learning research supports.</p>
     <ol class="steps">
@@ -74,7 +74,7 @@ export function strategyHTML(CONV, LINKS) {
     <p><strong>If your test is weeks away:</strong> one or two papers a day plus your review queue. <strong>If it's months away:</strong> a unit or a paper most days is plenty; consistency beats cramming.</p>
   </section>
 
-  <section class="sheet prose" id="s-day">
+  <section class="panel prose" id="s-day">
     <h2>Test day</h2>
     <ul>
       <li>The test is on computer at a Pearson VUE centre. Sit the official practice tests in that interface beforehand so nothing about it surprises you.</li>
@@ -84,7 +84,7 @@ export function strategyHTML(CONV, LINKS) {
     </ul>
   </section>
 
-  <section class="sheet prose" id="s-links">
+  <section class="panel prose" id="s-links">
     <h2>Official resources</h2>
     <ul class="links">${LINKS.map((l) => `<li><a href="${l.url}" target="_blank" rel="noopener">${l.title}</a><span class="muted small">${l.note}</span></li>`).join('')}</ul>
   </section>`;

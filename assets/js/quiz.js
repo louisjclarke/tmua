@@ -1,5 +1,5 @@
 // Question runner used by unit practice, review and the diagnostic.
-import { esc, math, LETTERS, lozenge, fmtClock } from './ui.js';
+import { esc, math, LETTERS, lozenge, fmtClock, T } from './ui.js';
 import { logMinutes } from './store.js';
 
 const PACE = 225; // 3 min 45 s per question in the real test
@@ -22,9 +22,9 @@ export function runQuiz(root, questions, { mode = 'practice', title = '', onAnsw
         </div>
         <div class="progress-rule"><span style="width:${(100 * i) / questions.length}%"></span></div>
         <article class="sheet qcard">
-          <div class="qtext">${q.q}</div>
+          <div class="qtext">${T(q.q)}</div>
           <div class="opts" role="radiogroup" aria-label="Answer options">
-            ${q.o.map((o, k) => `<button class="opt" role="radio" aria-checked="false" data-k="${k}">${lozenge(LETTERS[k])}<span class="opt-text">${o}</span><span class="mark" aria-hidden="true"></span></button>`).join('')}
+            ${q.o.map((o, k) => `<button class="opt" role="radio" aria-checked="false" data-k="${k}">${lozenge(LETTERS[k])}<span class="opt-text">${T(o)}</span><span class="mark" aria-hidden="true"></span></button>`).join('')}
           </div>
           <div class="qactions">
             <button class="btn primary" id="check" disabled>${instant ? 'Check answer' : 'Lock in answer'}</button>
@@ -71,8 +71,8 @@ export function runQuiz(root, questions, { mode = 'practice', title = '', onAnsw
     const fb = root.querySelector('#fb');
     fb.innerHTML = `
       <p class="verdict ${correct ? 'ok' : 'no'}">${correct ? 'Correct.' : `Not this time. The answer is ${LETTERS[q.a]}.`} <span class="muted">${fmtClock(secs)}${secs > PACE ? ', slower than exam pace' : ''}</span></p>
-      <div class="sol"><h4>Worked solution</h4><p>${q.s}</p></div>
-      ${q.f ? `<div class="sol fast"><h4>Fast route</h4><p>${q.f}</p></div>` : ''}
+      <div class="sol"><h4>Worked solution</h4><p>${T(q.s)}</p></div>
+      ${q.f ? `<div class="sol fast"><h4>Fast route</h4><p>${T(q.f)}</p></div>` : ''}
       ${correct ? '' : '<p class="muted small">This question is now in your review queue. It will come back tomorrow.</p>'}`;
     math(fb);
     const btn = root.querySelector('#check'); btn.textContent = i + 1 < questions.length ? 'Next question' : 'See results'; btn.focus();
