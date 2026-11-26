@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TMUA Trainer: learn, practise and sit real TMUA papers</title>
+  <meta name="description" content="Free TMUA preparation: lessons for every topic, spaced practice, and the official past papers with a timer, instant marking and estimated scores.">
+  <meta name="theme-color" content="#F4F6F9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121B2B" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" href="assets/fonts/atkinson-hyperlegible-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/vendor/katex/fonts/KaTeX_Main-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+  <script defer src="assets/vendor/katex/katex.min.js"></script>
+  <script defer src="assets/vendor/katex/contrib/auto-render.min.js"></script>
+  <link rel="stylesheet" href="assets/app.css">
+  <script>
+    try { var t = JSON.parse(localStorage.getItem('tmua-trainer.v1') || '{}').settings?.theme || 'auto';
+      document.documentElement.dataset.theme = t === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t; } catch (e) {}
+  </script>
+</head>
+<body>
+  <a class="skip" href="#view">Skip to content</a>
+  <div class="app">
+    <aside class="rail" aria-label="Main">
+      <a class="brand" href="#/" aria-label="TMUA Trainer home">
+        <svg viewBox="0 0 40 24" aria-hidden="true"><rect x="1" y="3" width="38" height="18" rx="9" class="b-loz"/><text x="20" y="16.5" text-anchor="middle">T</text></svg>
+        <span>TMUA Trainer</span>
+      </a>
+      <nav>
+        <a href="#/">Today</a>
+        <a href="#/learn">Learn</a>
+        <a href="#/review">Review</a>
+        <a href="#/papers">Papers</a>
+        <a href="#/tracker">Tracker</a>
+        <a href="#/log">Mistakes and tricks</a>
+        <a href="#/progress">Progress</a>
+        <a href="#/plan">Plan</a>
+        <a href="#/strategy">Exam technique</a>
+        <a href="#/settings">Settings</a>
+      </nav>
+      <p class="rail-foot">Independent study tool. Past papers © UAT-UK, opened from their site.</p>
+    </aside>
+    <main id="view" tabindex="-1"></main>
+  </div>
+  <nav class="tabbar" aria-label="Main">
+    <a href="#/">Today</a>
+    <a href="#/learn">Learn</a>
+    <a href="#/papers">Papers</a>
+    <a href="#/review">Review</a>
+    <a href="#/more" id="moreBtn" aria-haspopup="true">More</a>
+  </nav>
+  <div class="more-sheet" id="moreSheet" hidden>
+    <a href="#/tracker">Tracker</a><a href="#/log">Mistakes and tricks</a><a href="#/progress">Progress</a><a href="#/plan">Plan</a><a href="#/strategy">Exam technique</a><a href="#/settings">Settings</a>
+  </div>
+  <noscript><p style="padding:2rem">TMUA Trainer needs JavaScript to run.</p></noscript>
+  <script>
+    document.getElementById('moreBtn').addEventListener('click', function (e) { e.preventDefault(); var m = document.getElementById('moreSheet'); m.hidden = !m.hidden; });
+    document.getElementById('moreSheet').addEventListener('click', function () { this.hidden = true; });
+  </script>
+  <script type="module">
+    // Wait for KaTeX (deferred) before the first render so maths appears typeset.
+    const go = () => import('./assets/js/main.js');
+    if (window.renderMathInElement) go(); else window.addEventListener('DOMContentLoaded', go);
+  </script>
+</body>
+</html>
